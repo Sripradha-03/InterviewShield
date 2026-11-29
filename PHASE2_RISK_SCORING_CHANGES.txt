@@ -1,0 +1,169 @@
+InterviewShield Phase 2 Risk-Scoring Implementation
+=====================================================
+
+Project:
+C:\Users\India\Desktop\interviewshield-local-mvp\interviewshield
+
+Purpose:
+Added a conservative, deterministic, explainable review-priority score using
+the existing monitoring events. No new detection models, cloud APIs, Docker,
+deployment configuration, database schema, migrations, seeds, or environment
+changes were added.
+
+FILES CREATED
+-------------
+
+shared/riskScoring.js
+Location:
+C:\Users\India\Desktop\interviewshield-local-mvp\interviewshield\shared\riskScoring.js
+
+Changes:
+- Added the shared calculateRiskScore() function.
+- Added the versioned RISK_POLICY configuration.
+- Returns:
+  - score from 0 through 100
+  - low, medium, or high priority
+  - reviewRecommended flag
+  - human-readable reasons
+  - event evidence summary
+  - limitations statement
+  - policyVersion
+- Ignores unknown and malformed events safely.
+- Deduplicates by event ID.
+- Uses event type, timestamp, and details as a fallback fingerprint.
+- Produces deterministic results regardless of event order.
+- Has no cross-session state.
+
+RISK_SCORING_POLICY.md
+Location:
+C:\Users\India\Desktop\interviewshield-local-mvp\interviewshield\RISK_SCORING_POLICY.md
+
+Contents:
+- Policy version: risk-v1.
+- Event weights and per-event-type caps.
+- Low, medium, and high priority thresholds.
+- Correlation rule for tab_hidden and window_blur.
+- Duplicate handling.
+- Explanation/result contract.
+- Explicit limitation that the score represents review priority, not cheating
+  probability or proof of misconduct.
+
+server/test/riskScoring.test.js
+Location:
+C:\Users\India\Desktop\interviewshield-local-mvp\interviewshield\server\test\riskScoring.test.js
+
+Tests added:
+- Empty events produce score 0 and low priority.
+- Single weak indicators remain low priority.
+- Tab-hidden and window-blur events are correlated and capped together.
+- Face-absence contributions are capped.
+- Large-paste contributions are capped.
+- One multiple-face event is not high priority.
+- Persistent multiple-face detections increase review priority according to the
+  documented policy.
+- Possible background speech alone never raises the score.
+- Duplicate event IDs do not inflate the score.
+- Duplicate fingerprints do not inflate the score.
+- Unknown and malformed events are ignored safely.
+- Event order does not change the result.
+- Score remains bounded between 0 and 100.
+- Identical inputs produce identical results.
+- Separate session inputs do not share score state.
+
+FILES MODIFIED
+--------------
+
+server/src/services/riskScoring.js
+Location:
+C:\Users\India\Desktop\interviewshield-local-mvp\interviewshield\server\src\services\riskScoring.js
+
+Changes:
+- Re-exports RISK_POLICY and calculateRiskScore() from the shared module.
+- Keeps the server import path available for server-side tests and future use.
+
+client/src/pages/RecruiterDashboard.jsx
+Location:
+C:\Users\India\Desktop\interviewshield-local-mvp\interviewshield\client\src\pages\RecruiterDashboard.jsx
+
+Changes:
+- Imports the shared risk-scoring function.
+- Added the recruiter review-priority summary above monitoring history.
+- Recalculates the score from the selected session's authorized historical
+  events and deduplicated live events.
+- Displays score, priority, explanations, and limitations.
+- Displays “Review recommended” only for high priority.
+- Handles monitoring-history loading and error states.
+- Preserves existing WebRTC, Socket.IO, answer polling, invitations, and event
+  counters.
+
+client/src/utils/monitoring.js
+Location:
+C:\Users\India\Desktop\interviewshield-local-mvp\interviewshield\client\src\utils\monitoring.js
+
+Changes:
+- Existing mergeMonitoringEvents() remains the source for historical/live event
+  deduplication before risk scoring.
+- This prevents historical events and newly delivered Socket.IO events from
+  being counted twice.
+
+client/src/premium.css
+Location:
+C:\Users\India\Desktop\interviewshield-local-mvp\interviewshield\client\src\premium.css
+
+Changes:
+- Added responsive styling for the risk summary.
+- Added score, priority, explanation, and limitation presentation.
+- Added high-priority visual treatment without labeling the candidate as having
+  cheated.
+
+TESTING.md
+Location:
+C:\Users\India\Desktop\interviewshield-local-mvp\interviewshield\TESTING.md
+
+Changes:
+- Documented risk-scoring automated coverage.
+- Documented the shared scoring implementation.
+
+SCORING POLICY
+--------------
+
+Event weights:
+- tab_hidden: 3 points per unique event, maximum 8.
+- window_blur: 2 points per unique event, maximum 8.
+- fullscreen_exit: 5 points per unique event, maximum 10.
+- face_absent: 5 points per unique event, maximum 15.
+- large_paste: 8 points per unique event, maximum 16.
+- multiple_faces: 20 points per unique event, maximum 60.
+- possible_background_speech: 0 points, maximum 0.
+
+Priority thresholds:
+- low: 0–19.
+- medium: 20–59.
+- high: 60–100.
+
+High priority is shown as “Review recommended”. It does not mean cheating was
+detected.
+
+VERIFICATION RESULTS
+--------------------
+
+Baseline before implementation:
+- Client tests: 3 passed, 0 failed.
+- Server tests: 7 passed, 0 failed.
+
+After implementation:
+- Client tests: 3 passed, 0 failed.
+- Server tests: 18 passed, 0 failed.
+- Frontend production build: npm.cmd run build passed.
+- Backend syntax checks passed for server, routes, sockets, event service, and
+  risk-scoring service.
+
+NOT PERFORMED
+-------------
+
+- No database migration or seed was run.
+- No database was modified.
+- No environment or secret files were changed.
+- No live browser/dashboard test was performed.
+- No phone/WebRTC test was performed.
+- No real-world detection accuracy claim was made.

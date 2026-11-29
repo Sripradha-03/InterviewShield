@@ -1,0 +1,177 @@
+InterviewShield Phase 1 Automated Regression Coverage
+======================================================
+
+Project:
+C:\Users\India\Desktop\interviewshield-local-mvp\interviewshield
+
+Purpose:
+Added automated regression coverage for existing InterviewShield behavior.
+No database schema, migration, seed, environment, authentication API, WebRTC,
+Socket.IO contract, Whisper implementation, or production configuration was changed.
+
+CLIENT FILES
+------------
+
+client/package.json
+Location:
+C:\Users\India\Desktop\interviewshield-local-mvp\interviewshield\client\package.json
+
+Changes:
+- Added the test command:
+  npm.cmd test
+- Uses Node's built-in test runner with test concurrency set to 1.
+
+client/src/utils/monitoring.js
+Location:
+C:\Users\India\Desktop\interviewshield-local-mvp\interviewshield\client\src\utils\monitoring.js
+
+Changes:
+- Added mergeMonitoringEvents().
+- Combines historical and live monitoring events.
+- Removes duplicate events using event IDs.
+- Uses a safe event-type/timestamp/details fallback when an ID is unavailable.
+- Keeps events sorted newest first.
+
+client/src/utils/questionSelection.js
+Location:
+C:\Users\India\Desktop\interviewshield-local-mvp\interviewshield\client\src\utils\questionSelection.js
+
+Changes:
+- Added pure helpers for question selection behavior:
+  - toggleQuestion()
+  - clearSubjectSelection()
+  - moveSelectedQuestion()
+  - filterQuestions()
+- These helpers preserve the existing approved-question selection behavior.
+
+client/src/components/QuestionPicker.jsx
+Location:
+C:\Users\India\Desktop\interviewshield-local-mvp\interviewshield\client\src\components\QuestionPicker.jsx
+
+Changes:
+- Reused the new questionSelection helpers.
+- Existing subject browsing, search, filtering, duplicate prevention,
+  subject clearing, removal, and reordering behavior remains unchanged.
+
+client/src/pages/RecruiterDashboard.jsx
+Location:
+C:\Users\India\Desktop\interviewshield-local-mvp\interviewshield\client\src\pages\RecruiterDashboard.jsx
+
+Changes:
+- Reused mergeMonitoringEvents() for historical/live event merging.
+- Existing monitoring, answer polling, WebRTC, invitation, and session behavior
+  remains unchanged.
+
+client/test/questionSelection.test.js
+Location:
+C:\Users\India\Desktop\interviewshield-local-mvp\interviewshield\client\test\questionSelection.test.js
+
+Tests added:
+- Question selection adds and removes IDs without duplicates.
+- Question ordering can be moved up and down.
+- Boundary moves do not alter the order.
+- Clearing a subject removes only that subject's selected questions.
+- Subject, search, difficulty, and question-type filters work together.
+- Historical and live monitoring events merge newest first.
+- Duplicate live delivery is ignored.
+
+SERVER FILES
+------------
+
+server/package.json
+Location:
+C:\Users\India\Desktop\interviewshield-local-mvp\interviewshield\server\package.json
+
+Changes:
+- Added the test command:
+  npm.cmd test
+- Uses Node's built-in test runner with test concurrency set to 1 because the
+  mocked MySQL pool is process-global.
+
+server/src/services/eventService.js
+Location:
+C:\Users\India\Desktop\interviewshield-local-mvp\interviewshield\server\src\services\eventService.js
+
+Changes:
+- Exported the existing allowed event types.
+- Exported the existing severity mapping.
+- No production event behavior was changed.
+
+server/test/eventService.test.js
+Location:
+C:\Users\India\Desktop\interviewshield-local-mvp\interviewshield\server\test\eventService.test.js
+
+Tests added:
+- Verifies the supported monitoring event allow-list.
+- Verifies exact severity mapping for face absence, multiple faces, and window blur.
+- Verifies candidate session authorization.
+- Verifies the existing three-second same-event-type cooldown.
+- Verifies stored event severity for multiple-face events.
+
+server/test/interviewRoutes.test.js
+Location:
+C:\Users\India\Desktop\interviewshield-local-mvp\interviewshield\server\test\interviewRoutes.test.js
+
+Tests added:
+- Candidate answer submission succeeds for the assigned session.
+- Resubmitting the same session question updates the existing answer.
+- Recruiter answer retrieval works for the owning recruiter.
+- A recruiter who does not own the session is rejected.
+- A question belonging to another session is rejected.
+- A candidate who is not assigned to the session is rejected.
+- Tests use mocked in-memory pool responses and do not connect to MySQL.
+
+server/test/interviewCreation.test.js
+Location:
+C:\Users\India\Desktop\interviewshield-local-mvp\interviewshield\server\test\interviewCreation.test.js
+
+Tests added:
+- Recruiter-selected question IDs are inserted with question_order values 1, 2,
+  and 3 in the exact order submitted.
+- Uses a mocked transaction connection.
+- Does not modify the database.
+
+DOCUMENTATION
+-------------
+
+TESTING.md
+Location:
+C:\Users\India\Desktop\interviewshield-local-mvp\interviewshield\TESTING.md
+
+Contents:
+- Exact PowerShell commands for client tests, client build, server tests, and
+  backend syntax checks.
+- Explanation of the mocked MySQL pool approach.
+- Automated coverage summary.
+- Manual browser, MySQL, camera, WebRTC, Socket.IO, face-detection, and Whisper
+  checks that still require real runtime verification.
+
+VERIFICATION RESULTS
+--------------------
+
+Client tests:
+- 3 passed
+- 0 failed
+
+Server tests:
+- 7 passed
+- 0 failed
+
+Frontend production build:
+- npm.cmd run build passed successfully.
+
+Backend syntax checks:
+- src/server.js passed.
+- src/routes/interviews.js passed.
+- src/routes/questions.js passed.
+- src/sockets/index.js passed.
+- src/services/eventService.js passed.
+
+Not verified by these tests:
+- Live MySQL behavior.
+- Real browser UI states.
+- Camera/microphone permissions.
+- Phone HTTPS trust.
+- Cross-device WebRTC.
+- Local Whisper inference on a real device.
+- Real Socket.IO events between separate devices.

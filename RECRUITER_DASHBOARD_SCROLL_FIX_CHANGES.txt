@@ -1,0 +1,54 @@
+InterviewShield recruiter dashboard scroll-position fix
+
+Root cause
+----------
+The answer polling effect runs every two seconds while an interview session is active.
+Each poll called loadAnswers(), which immediately set answersLoading=true. The dashboard
+rendered the loading message instead of the answer list, unmounting the scrollable answer
+list and every AnswerCard. The next response remounted the list at the top, reset each
+AnswerCard's local expanded state, and made Read full answer appear to collapse shortly
+after it was clicked.
+
+Files changed
+-------------
+1. client/src/pages/RecruiterDashboard.jsx
+   - loadAnswers() now accepts showLoading. Initial session loading shows the loading state;
+     routine two-second polling refreshes data without replacing the mounted answer list.
+   - Existing answers are preserved if a routine polling request fails. The error is shown
+     while the existing list remains available.
+   - Switching sessions explicitly clears the old answer list and performs a fresh initial
+     load, preventing data or expansion state from leaking across sessions.
+   - Answer cards use a stable key composed of the persistent session ID and answer ID:
+     `${active.id}:${a.id}`. Array indexes, random values, and render-time timestamps are
+     not used as keys.
+   - The existing LivePanel, Socket.IO events, risk-score recalculation, answer polling,
+     session switching, and WebRTC preview remain enabled.
+   - Read full answer remains a type="button" and its existing local expanded state is
+     preserved during unrelated event/risk/poll updates.
+
+No unrelated changes
+--------------------
+No database schema, backend API, authentication, monitoring event flow, risk policy,
+WebRTC, local Whisper, or deployment configuration was changed. No scrollTo(),
+scrollIntoView(), window.scroll(), or forced scroll restoration was added.
+
+Verification actually run
+--------------------------
+- Client: npm.cmd test
+  Result: 6 tests passed, 0 failed.
+- Server: npm.cmd test
+  Result: 28 tests passed, 0 failed.
+- Client: npm.cmd run build
+  Result: Vite production build passed; 80 modules transformed.
+
+Manual browser verification still required
+-------------------------------------------
+1. Open a recruiter session with multiple submitted answers and scroll the answer panel.
+2. Leave the dashboard running for several polling cycles and trigger monitoring events.
+   Confirm the panel remains at the same position.
+3. Click Read full answer on a long answer and wait through several polling and live-event
+   updates. Confirm the answer stays expanded and the view does not jump to the top.
+4. Switch to another interview and back. Confirm the new session's answers are shown and
+   expansion state from the previous session is not leaked.
+5. Confirm live candidate video, event history, risk score, and answer refresh continue to
+   update normally.

@@ -1,0 +1,71 @@
+InterviewShield paste-event answer-association bug fix
+
+Root cause
+----------
+The monitoring listener effect in client/src/pages/InterviewRoom.jsx was created when the
+interview socket became ready, but its dependency list did not include the asynchronously
+loaded current question. Its questionDetails() function therefore retained a stale closure.
+When the listener was installed before questions loaded, paste_attempt and large_paste events
+were emitted without sessionQuestionId. The server persisted the events, but the recruiter-side
+assessAnswerAssistance() matcher correctly rejected them because the required question identity
+was missing. The 15-second matching window was not the problem and was not widened.
+
+Files changed
+-------------
+1. client/src/pages/InterviewRoom.jsx
+   - Added refs for the current session question ID and interview session ID.
+   - Keep those refs synchronized as the asynchronous interview/question state changes.
+   - Paste, large-paste, copy, shortcut, and print event details now include the current
+     sessionQuestionId and sessionId when available.
+   - The monitoring listeners remain stable and no longer depend on a stale question closure.
+
+2. shared/answerAssistanceReview.js
+   - Matching now requires both the answer's sessionQuestionId and session identity.
+   - Event details must carry the same sessionId and sessionQuestionId.
+   - Missing identity, mismatched question identity, mismatched session identity, malformed
+     timestamps, future events, and events older than the existing 15-second window remain
+     excluded.
+   - No risk weight, evidence rule, or time window was weakened.
+
+3. client/src/pages/RecruiterDashboard.jsx
+   - Passes the selected recruiter session ID into AnswerCard and assessAnswerAssistance().
+   - This makes dashboard review matching explicitly session-scoped.
+
+4. server/test/answerAssistanceReview.test.js
+   - Updated fixtures to use sessionId plus sessionQuestionId.
+   - Added regression coverage for a pasted URL on Q1 matching the submitted Q1 answer.
+   - Added explicit Q2-to-Q1 rejection and same-question/different-session rejection.
+   - Preserved tests for the 15-second boundary, duplicate/correlated events, malformed data,
+     and insufficient answer identity.
+
+No schema or backend API changes
+--------------------------------
+No MySQL schema, migration, seed, authentication, WebRTC, Socket.IO protocol, local Whisper,
+answer submission route, or production environment configuration was changed. The existing
+server event persistence and answer timestamp remain the source data used by the matcher.
+
+Verification actually run
+--------------------------
+- server: npm.cmd test
+  Result: 28 tests passed, 0 failed.
+- client: npm.cmd test
+  Result: 6 tests passed, 0 failed.
+- client: npm.cmd run build
+  Result: Vite production build passed; 80 modules transformed.
+
+Not verified automatically
+---------------------------
+- A real paste on a physical Android phone over the configured HTTPS/LAN setup.
+- Live recruiter dashboard rendering of the newly persisted event and answer in a running
+  MySQL/Socket.IO session.
+- Real-device browser event ordering and timestamp behavior.
+
+Manual verification
+-------------------
+1. Start the existing backend and client using the project's configured HTTPS/LAN commands.
+2. Open the candidate invitation on the phone and the matching recruiter session on the laptop.
+3. Paste a URL into Q1, submit it, and confirm the recruiter answer card shows the low-confidence
+   review indicator with paste evidence.
+4. Confirm a paste on Q2 does not appear as evidence for Q1.
+5. Confirm a paste from a different interview session does not appear on the selected session.
+6. Confirm old events outside 15 seconds remain insufficient evidence.

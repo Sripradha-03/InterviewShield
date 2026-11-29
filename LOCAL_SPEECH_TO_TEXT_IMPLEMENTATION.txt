@@ -1,0 +1,93 @@
+InterviewShield Phase 4 local English speech-to-text implementation
+
+Architecture
+------------
+The candidate uses the existing useCamera MediaStream. No second getUserMedia call was added. When the candidate explicitly clicks Prepare local model, a Web Worker loads the English-only ONNX-community whisper-tiny.en model through Transformers.js and reports progress. Transformers.js uses the browser Cache API, so the model can be reused after the initial setup. After the model is ready, the worker sets env.allowRemoteModels=false before transcription.
+
+During Start speaking, the existing microphone track is connected to a local AudioContext and ScriptProcessorNode. Audio is copied into short in-memory 5-second Float32Array chunks, resampled to 16 kHz, and transferred only to the same-device Web Worker. Silent chunks are skipped. The worker returns text only to the candidate page; no audio or intermediate text is sent through Socket.IO or the backend. Stop speaking flushes the remaining chunk and preserves the editable answer text.
+
+Files changed
+-------------
+
+client/package.json
+client/package-lock.json
+  Added pinned dependency:
+    "@huggingface/transformers": "3.8.1"
+
+client/public/onnxruntime/
+  Added local ONNX Runtime WASM assets used by the browser worker:
+  - ort-wasm-simd-threaded.wasm
+  - ort-wasm-simd-threaded.mjs
+  - ort-wasm-simd-threaded.jsep.wasm
+  - ort-wasm-simd-threaded.jsep.mjs
+
+client/src/workers/speechTranscriber.worker.js
+  New Web Worker. Loads automatic-speech-recognition with onnx-community/whisper-tiny.en, emits model progress, transcribes English-only 16 kHz Float32Array chunks, queues inference, and disables remote model loading after setup.
+
+client/src/hooks/useLocalSpeechTranscription.js
+  New hook. Owns model status, progress, explicit preparation, AudioContext capture, 5-second chunking, silence filtering, resampling, worker messages, microphone-track interruption handling, cleanup, and user-facing errors.
+
+client/src/pages/InterviewRoom.jsx
+  Added spoken-question controls and model status UI. Spoken answers can be prepared, recorded, stopped, edited in the existing textarea, cleared, and submitted through the existing authenticated answer API. Added duplicate-submit prevention and empty-answer validation. Existing webcam, face detection, audio monitoring, browser monitoring, WebRTC, navigation, and candidate privacy behavior remain intact.
+
+README.md
+  Documented local model preparation and offline use.
+
+Commands used
+-------------
+From Windows PowerShell:
+
+cd C:\Users\India\Desktop\interviewshield-local-mvp\interviewshield\client
+npm install
+npm run dev
+
+In another PowerShell window:
+
+cd C:\Users\India\Desktop\interviewshield-local-mvp\interviewshield\server
+npm install
+npm run dev
+
+Model setup
+-----------
+1. Start the frontend and backend while the candidate device is online.
+2. Open a spoken question.
+3. Click Prepare local model and wait for the progress indicator to reach Ready.
+4. The model is stored in the browser's local Transformers.js cache. No model is silently downloaded when Start speaking is clicked.
+5. To verify offline operation, disconnect the network after preparation, reload the app, open the same browser profile, click Prepare local model, and confirm it reaches Ready from cache. Then record a short answer.
+
+Privacy verification checklist
+------------------------------
+- Search changed code for MediaRecorder, Web Speech API, cloud transcription URLs, audio uploads, and Socket.IO audio messages.
+- Confirm speechTranscriber.worker.js posts only local progress, transcript text, and errors.
+- Confirm InterviewRoom.jsx calls the existing answer API only from Save & next.
+- Confirm no audio blob, Float32Array, embedding, or transcript chunk is passed to emitEvent or api while recording.
+- In browser DevTools Network, after the model is cached, disconnect the network and verify transcription still works. During recording, no audio request should appear.
+- Confirm the candidate UI contains no recruiter alert feed.
+
+Manual test cases
+-----------------
+1. Open a spoken question and verify the notice says: "Speech recognition runs locally on this device. Audio is not uploaded. Only the answer text you submit is shared with the recruiter."
+2. Before setup, verify the status is Not ready and Start speaking is disabled.
+3. Click Prepare local model online and verify Loading model progress followed by Ready.
+4. Click Start speaking, speak English for 5-10 seconds, click Stop speaking, and verify the status changes through Recording and Transcribing and the editable textarea receives text.
+5. Edit the generated text, then click Save & next. Verify the recruiter sees only the final submitted text in Submitted answers.
+6. Click Save & next twice quickly and verify only one request is accepted while Saving is shown.
+7. Try to submit an empty spoken answer and verify the user-facing validation prevents submission.
+8. Click Clear, record again, and verify the existing text is replaced only when explicitly cleared.
+9. Deny microphone permission or end the microphone track and verify a concise error appears while the existing transcript remains.
+10. Disconnect the network after model setup and repeat steps 4-5. Verify no cloud speech service is used.
+11. Verify face detection, audio monitoring alerts, browser monitoring, recruiter webcam preview, question navigation, and answer saving continue to work.
+
+Limitations
+-----------
+This is chunk-based transcription, not true streaming transcription. Whisper tiny.en may be slow or inaccurate on low-end devices, noisy environments, accents, or long answers. It is English-only. The browser may need sufficient memory for the model and ONNX WASM runtime. The feature does not identify speakers, create transcripts on the backend, or establish that any audio came from a particular person.
+
+Verification results
+--------------------
+- npm run build: PASSED in client.
+- node --check src/server.js: PASSED.
+- node --check src/routes/interviews.js: PASSED.
+- node --check src/sockets/index.js: PASSED.
+- node --check src/services/eventService.js: PASSED.
+- Automated test scripts: not configured in this repository.
+- Browser manual/offline test: not run in this environment.

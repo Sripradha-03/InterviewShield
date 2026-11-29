@@ -1,0 +1,70 @@
+InterviewShield local head-pose and eye-gaze setup
+
+Inspection
+----------
+- @mediapipe/tasks-vision is already installed at version 3.8.1.
+- The existing hook uses FaceLandmarker with runningMode VIDEO and detectForVideo().
+- The existing recruiter panel reuses the remote WebRTC video element through CameraPreview's
+  forwarded ref. No second webcam stream or backend event path was added.
+- Existing identity-photo registration and separate Verification unavailable status remain intact.
+
+Changes made
+------------
+1. client/src/hooks/useHeadPoseGaze.js
+   - Resets indicators to Unavailable when the remote stream/video is disabled or disconnected.
+   - Keeps controlled 500 ms processing.
+   - Requires one face and valid landmark results before classification.
+   - Adds two-frame smoothing to reduce flicker.
+   - Reports a clear local model-path error on initialization failure.
+   - Cleans up the timer and FaceLandmarker instance on disable/unmount/session changes.
+
+2. client/src/utils/headPoseGaze.js
+   - Rejects non-finite landmark coordinates instead of guessing.
+   - Keeps approximate head-pose and gaze classification informational only.
+
+3. client/test/headPoseGaze.test.js
+   - Added invalid-coordinate regression coverage.
+
+4. .gitignore
+   - Excludes client/public/models/*.task from Git because the model is a generated/downloaded
+     large asset.
+
+5. IDENTITY_AND_GAZE_FEATURES.md and TESTING.md
+   - Added the exact official asset URL, version/path information, PowerShell installation steps,
+     file verification commands, license/source notes, and honest model/browser limitations.
+
+Model installation result
+-------------------------
+The official asset URL is:
+https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task
+
+The attempted download failed because this environment could not resolve storage.googleapis.com.
+No empty placeholder or fake model was created. `client/public/models/face_landmarker.task` is
+currently absent, so actual Face Landmarker initialization and real indicator output were not
+verified.
+
+Manual installation
+-------------------
+From the project root in PowerShell:
+
+  $url = 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task'
+  Invoke-WebRequest -Uri $url -OutFile client\public\models\face_landmarker.task
+  Get-Item client\public\models\face_landmarker.task | Select-Object FullName,Length
+  Get-FileHash client\public\models\face_landmarker.task -Algorithm SHA256
+
+Then restart Vite, confirm the browser request to `/models/face_landmarker.task` returns HTTP 200,
+and observe the recruiter dashboard with an active remote candidate video.
+
+Verification actually run
+--------------------------
+- Client `npm.cmd test`: 12 passed, 0 failed.
+- Server `npm.cmd test`: 35 passed, 0 failed.
+- Client `npm.cmd run build`: passed; 84 modules transformed.
+- Model asset presence check: MODEL_NOT_INSTALLED.
+- No real browser, webcam, WebRTC frame, or model initialization test was claimed.
+
+Risk and monitoring isolation
+-----------------------------
+Head pose and gaze remain UI-only state. They do not emit Socket.IO monitoring events, do not
+enter shared/riskScoring.js, do not affect answer assistance, and do not alter identity-photo
+registration or risk history. No Docker or deployment changes were introduced.

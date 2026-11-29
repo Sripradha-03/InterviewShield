@@ -1,0 +1,106 @@
+InterviewShield identity verification and head-pose/gaze implementation summary
+
+Scope
+-----
+Implemented the attached identity-verification and head-pose/eye-gaze prompt while preserving
+authentication, invitation tokens, session authorization, WebRTC, monitoring events, risk scoring,
+answer assistance, local Whisper, question navigation, and dashboard scrolling.
+
+Important limitation
+--------------------
+The repository has no face-verification/face-embedding model. A real identity match would be
+unverified if fabricated, so the application now reports `Verification unavailable` after a
+reference photo is registered. It never reports a fake match, exposes a similarity score, or
+adds identity state to risk scoring. A compatible local model, license review, threshold policy,
+and real-browser validation are still required before genuine face comparison can be enabled.
+
+Files created
+-------------
+1. database/003_identity_reference_photos.sql
+   Additive MySQL migration for one private reference-photo metadata record per session.
+
+2. server/src/services/referencePhoto.js
+   Validates base64 image data, JPEG/PNG/WebP content signatures, MIME consistency, size limit
+   (600 KB by default), and generates a random internal storage filename.
+
+3. client/src/hooks/useHeadPoseGaze.js
+   Loads the local MediaPipe Face Landmarker asset when configured, processes the existing remote
+   recruiter preview at a controlled interval, cleans up resources, and returns informational
+   head/gaze states. It emits no monitoring events.
+
+4. client/src/utils/headPoseGaze.js
+   Deterministic landmark geometry classifier for approximate forward/turned/tilted head state
+   and near-screen/away gaze state.
+
+5. client/test/headPoseGaze.test.js
+   Tests unavailable landmarks, absence of risk fields, and deterministic landmarks.
+
+6. server/test/referencePhoto.test.js
+   Tests supported image signatures, malformed upload rejection, and no filesystem path leakage.
+
+7. IDENTITY_AND_GAZE_FEATURES.md
+   Documents setup, migration, privacy, model blocker, limitations, and manual validation.
+
+Files changed
+-------------
+1. server/src/routes/interviews.js
+   Added recruiter-authorized reference-photo registration and identity-status endpoints.
+   Files are stored privately under server/private/reference-photos and are never public static
+   assets. Existing sessions, invitations, and answer routes remain unchanged.
+
+2. client/src/pages/RecruiterDashboard.jsx
+   Added per-session reference-photo selection, preview, registration, status, and invitation
+   guard. Added the informational identity/head-pose/gaze panel beside the live preview.
+   The existing remote WebRTC stream is reused; no second camera stream is created.
+
+3. client/src/pages/InterviewRoom.jsx
+   Added candidate transparency notice explaining that the permitted webcam image may be used
+   for recruiter identity review.
+
+4. client/src/main.jsx
+   Loads the new indicator styles.
+
+5. client/src/identityGaze.css
+   Responsive styles for the identity registration block and live informational indicators.
+
+6. TESTING.md
+   Added automated and manual verification notes for the new feature boundary.
+
+7. .gitignore
+   Excludes private reference-photo files from Git.
+
+Risk isolation
+--------------
+Head pose, gaze, identity statuses, reference photos, and model state are not allowed event
+types, are not sent to Socket.IO monitoring, are not added to shared/riskScoring.js, and do not
+affect risk priority or answer-assistance review. A regression test explicitly verifies that
+informational identity/head-gaze inputs leave score, priority, and reasons unchanged.
+
+Verification actually run
+--------------------------
+- client: npm.cmd test — 9 passed, 0 failed.
+- server: npm.cmd test — 31 passed, 0 failed.
+- client: npm.cmd run build — passed; Vite transformed 83 modules.
+- server syntax checks: node --check src/server.js, src/routes/interviews.js,
+  src/services/referencePhoto.js, and src/sockets/index.js — passed.
+
+Required setup before use
+-------------------------
+Apply the migration from the project root:
+
+  mysql -u root -p interviewshield < database\003_identity_reference_photos.sql
+
+The Face Landmarker asset is not included. To enable approximate head/gaze processing, place a
+compatible locally hosted asset at client/public/models/face_landmarker.task or set
+VITE_FACE_LANDMARKER_MODEL. Verify its official source and license first.
+
+Manual checks remaining
+-----------------------
+- Upload valid/invalid/oversized images against a real MySQL server.
+- Confirm unauthorized recruiters cannot register or read another session's status.
+- Confirm a registered photo shows Verification unavailable rather than Match.
+- With the landmark asset installed, verify forward/turned/tilted/gaze states in a real browser.
+- Confirm no head/gaze event appears in history and risk scores remain unchanged.
+- Recheck real HTTPS/LAN WebRTC, answers, monitoring, local Whisper, and dashboard scrolling.
+- No physical camera, live WebRTC, MySQL migration, or real face-verification model run was
+  claimed or performed here.

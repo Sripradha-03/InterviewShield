@@ -1,0 +1,76 @@
+InterviewShield question-selection/session-creation bug fix
+
+Investigation result
+--------------------
+The selected question IDs were not being lost before submission. QuestionPicker keeps the
+selected array in the recruiter dashboard, and the create handler sent that current array in
+the existing POST /api/interviews request. The backend already used a MySQL transaction and
+inserted each selected ID into session_questions with question_order 1..N.
+
+The selected count returning to zero was caused by the existing successful-response behavior:
+the client called setSelected([]) after api() resolved. That reset is expected after a confirmed
+successful session creation, but the old API response did not include a persistence confirmation,
+and the create button had no in-flight guard.
+
+Files changed
+-------------
+1. client/src/pages/RecruiterDashboard.jsx
+   - Added creating state to prevent duplicate submissions while POST /api/interviews is pending.
+   - Captures the selected IDs at submit time so the request and confirmation use one stable order.
+   - Uses the existing title, durationMinutes, and questionIds payload shape.
+   - Clears selected questions only after the response confirms the same persisted ordered IDs.
+   - Preserves the selection and shows an error when the request fails or persistence confirmation
+     is missing/mismatched.
+
+2. client/src/utils/sessionCreation.js (new)
+   - Normalizes positive question IDs without duplicates while preserving order.
+   - Builds the existing session-creation payload.
+   - Provides the pure persistence-confirmation check used by the dashboard.
+
+3. client/test/sessionCreation.test.js (new)
+   - Tests ordered payload construction, duplicate prevention, successful persistence confirmation,
+     mismatched order rejection, missing confirmation rejection, and empty/invalid ID filtering.
+
+4. server/src/routes/interviews.js
+   - Preserves the existing authorization, approved-question validation, parameterized SQL, and
+     transaction behavior.
+   - After inserting session_questions, reads them back inside the same transaction ordered by
+     question_order and verifies the exact selected question ID sequence.
+   - Rolls back if the persisted rows do not match.
+   - Returns interview.questionIds and interview.questionCount only after commit, allowing the
+     client to clear its selection only after confirmed persistence.
+
+5. server/test/interviewCreation.test.js
+   - Verifies selected question IDs are inserted in exact requested order and returned in the
+     response.
+   - Verifies an empty selection returns HTTP 400 without creating session-question rows.
+
+Database/schema findings
+------------------------
+The existing schema uses interview_sessions.id as the session ID and session_questions with:
+session_id, question_id, and question_order. No schema change was necessary. No migration,
+seed, or live database operation was run.
+
+Verification actually run
+--------------------------
+- Client: npm.cmd test — 11 passed, 0 failed.
+- Server: npm.cmd test — 32 passed, 0 failed.
+- Client: npm.cmd run build — passed; Vite transformed 84 modules.
+- Server syntax: node --check src/routes/interviews.js and node --check src/server.js — passed.
+
+Persistence conclusion
+----------------------
+The mocked transaction test confirms that the selected question [30, 10, 20] is inserted and
+returned as [30, 10, 20]. This is code/test confirmation, not live MySQL confirmation. The
+selection reset after a successful response is now explicitly gated by that returned persisted
+order.
+
+Manual verification still required
+-----------------------------------
+1. Select questions across multiple subjects and record the visible order.
+2. Click Create session ID once and confirm the button disables while pending.
+3. Confirm the selection clears only after success and the new session appears in Your interviews.
+4. Open the created session and verify its candidate questions follow the selected order.
+5. Simulate a failed API request and confirm selection remains visible for retry.
+6. Verify the created session in the real MySQL database if live persistence confirmation is
+   required; this was not performed by the automated tests.

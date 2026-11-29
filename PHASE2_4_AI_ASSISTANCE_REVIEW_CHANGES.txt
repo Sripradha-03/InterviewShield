@@ -1,0 +1,198 @@
+InterviewShield Phase 2.4 Conservative AI-Assistance Review Changes
+====================================================================
+
+Project:
+C:\Users\India\Desktop\interviewshield-local-mvp\interviewshield
+
+Purpose:
+Added a conservative, explainable answer-review indicator based only on existing
+question-scoped copy, paste, and large-paste monitoring events near answer
+submission.
+
+This is not an AI detector. It does not classify answers as AI-generated, does
+not estimate a probability, and does not use answer correctness, grammar,
+length, vocabulary, structure, or expected-answer similarity as evidence.
+
+No database schema, migration, seed, environment, dependency, Docker,
+deployment, AI model, paid API, cloud service, or external answer upload was
+added.
+
+FILES CREATED
+-------------
+
+shared/answerAssistanceReview.js
+Location:
+C:\Users\India\Desktop\interviewshield-local-mvp\interviewshield\shared\answerAssistanceReview.js
+
+Changes:
+- Added assessAnswerAssistance().
+- Added ANSWER_ASSISTANCE_POLICY.
+- Uses only copy_attempt, paste_attempt, and large_paste events.
+- Requires matching sessionQuestionId in event details and the saved answer.
+- Requires a valid answer submittedAt timestamp.
+- Examines only events in the 15 seconds before submission.
+- Ignores events after submission, outside the time window, from another
+  question, or without sufficient identity/timestamp data.
+- Deduplicates event IDs/fingerprints.
+- Merges related events occurring within 1.5 seconds into one incident.
+- Returns an explicit “Insufficient evidence to assess AI assistance.” state
+  when the evidence is insufficient.
+- Returns “Possible external assistance — review recommended” for matched
+  evidence.
+- Returns evidence labels and timestamps for recruiter explanation.
+- Adds zero additional risk points so existing event evidence is not double
+  counted by the derived indicator.
+- Includes an explicit limitation that the indicator does not establish AI
+  authorship, external assistance, or cheating.
+
+server/test/answerAssistanceReview.test.js
+Location:
+C:\Users\India\Desktop\interviewshield-local-mvp\interviewshield\server\test\answerAssistanceReview.test.js
+
+Tests added:
+- Correct/perfect answer with no events remains unflagged.
+- Paste evidence close to submission creates only a low-confidence review
+  indicator.
+- A paste event does not claim AI use.
+- Paste shortcut and large-paste evidence from one incident merge together.
+- Old events do not trigger the indicator.
+- Future events do not trigger the indicator.
+- Events from another question do not affect the answer.
+- Events without matching question identity do not affect the answer.
+- Duplicate delivery does not double-count evidence.
+- Unknown and malformed events are safe.
+- Missing answer timestamp or question identity returns insufficient evidence.
+- Policy version and zero additional risk-point behavior are verified.
+
+FILES MODIFIED
+--------------
+
+client/src/pages/InterviewRoom.jsx
+Location:
+C:\Users\India\Desktop\interviewshield-local-mvp\interviewshield\client\src\pages\InterviewRoom.jsx
+
+Changes:
+- Added sessionQuestionId to new shortcut/browser-event metadata.
+- Existing copy_attempt, paste_attempt, print_attempt, and large_paste event
+  behavior remains intact.
+- No clipboard contents or pasted text are sent in event details.
+- Only question identity, detection type, modifier/key, and existing character
+  count metadata are used.
+
+client/src/pages/RecruiterDashboard.jsx
+Location:
+C:\Users\India\Desktop\interviewshield-local-mvp\interviewshield\client\src\pages\RecruiterDashboard.jsx
+
+Changes:
+- Shares the existing session-scoped monitoring event state with answer cards.
+- Each submitted answer now displays:
+  - The actual candidate answer.
+  - A derived assistance-review state.
+  - Relevant matching event labels and timestamps.
+  - A short evidence explanation.
+  - A limitation statement.
+- Uses the shared answer-assistance policy and function.
+- Preserves answer polling, session selection, event history, risk scoring,
+  WebRTC, invitations, and recruiter authorization.
+
+client/src/premium.css
+Location:
+C:\Users\India\Desktop\interviewshield-local-mvp\interviewshield\client\src\premium.css
+
+Changes:
+- Added visual treatment for answer-review indicators.
+- Flagged evidence uses restrained review styling.
+- Insufficient-evidence state remains neutral.
+
+RISK_SCORING_POLICY.md
+Location:
+C:\Users\India\Desktop\interviewshield-local-mvp\interviewshield\RISK_SCORING_POLICY.md
+
+Changes:
+- Documented answer-assistance policy version answer-assistance-v1.
+- Documented the 15-second window.
+- Documented the 1.5-second incident merge window.
+- Documented matching sessionQuestionId requirements.
+- Documented zero additional risk points.
+- Documented insufficient-evidence wording and limitations.
+
+TESTING.md
+Location:
+C:\Users\India\Desktop\interviewshield-local-mvp\interviewshield\TESTING.md
+
+Changes:
+- Added answer-assistance automated coverage documentation.
+
+POLICY
+------
+
+Derived indicator policy version:
+- answer-assistance-v1
+
+Evidence:
+- copy_attempt
+- paste_attempt
+- large_paste
+
+Window:
+- 15 seconds before persisted answer submission.
+
+Correlation:
+- Events within 1.5 seconds are treated as one incident.
+- A paste shortcut and a related large-paste event do not create two derived
+  assistance incidents.
+
+Additional risk points:
+- 0
+
+Reason:
+The existing copy/paste/large-paste events already have their own risk weights
+under risk-v2. Adding derived points would double-count the same evidence.
+
+RESULT WORDING
+--------------
+
+When evidence is present:
+Possible external assistance — review recommended
+
+When evidence is insufficient:
+Insufficient evidence to assess AI assistance.
+
+The UI does not display an AI-generated percentage or claim that AI authorship
+was detected.
+
+VERIFICATION RESULTS
+--------------------
+
+Client tests:
+- 6 passed.
+- 0 failed.
+
+Server tests:
+- 26 passed.
+- 0 failed.
+
+Frontend production build:
+- npm.cmd run build passed successfully.
+
+Backend/shared syntax checks passed for:
+- server/src/server.js
+- server/src/routes/interviews.js
+- server/src/routes/questions.js
+- server/src/sockets/index.js
+- server/src/services/eventService.js
+- server/src/services/riskScoring.js
+- shared/riskScoring.js
+- shared/answerAssistanceReview.js
+
+LIMITATIONS
+-----------
+
+- This is a behavioral review indicator, not an AI detector.
+- Paste/copy/print events do not prove external assistance or AI use.
+- Existing historical events without sessionQuestionId cannot be safely assigned
+  to a specific answer and therefore do not trigger this indicator.
+- No clipboard contents are captured or uploaded.
+- No real-world accuracy or false-positive rate has been measured.
+- No live browser, MySQL, phone, or cross-device verification was performed.
+- Browser event availability varies by browser and operating system.

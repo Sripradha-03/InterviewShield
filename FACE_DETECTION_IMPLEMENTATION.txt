@@ -1,0 +1,189 @@
+InterviewShield face-detection implementation record
+
+Purpose
+-------
+Added local browser face detection for sustained face absence and consecutive multiple-face detections. Detection uses the existing candidate webcam MediaStream and sends face_absent/multiple_faces through the existing monitor:event Socket.IO event path.
+
+Files changed
+-------------
+
+client/package.json
+  Added dependency:
+    "@mediapipe/tasks-vision": "^0.10.35"
+
+client/package-lock.json
+  npm install metadata and resolved dependency entries for @mediapipe/tasks-vision.
+
+client/public/models/blaze_face_short_range.tflite
+  Added the official MediaPipe BlazeFace short-range model asset used locally by the browser.
+
+client/public/mediapipe/wasm/
+  Added the six MediaPipe Tasks Vision WASM runtime files copied from the installed package.
+
+client/src/hooks/useFaceDetection.js (new file, lines 1-99)
+  Exact generated source:
+
+import { useEffect, useState } from 'react';
+import { FaceDetector, FilesetResolver } from '@mediapipe/tasks-vision';
+
+const CHECK_INTERVAL_MS = 750;
+const ABSENCE_THRESHOLD_MS = 3000;
+const MULTIPLE_FACE_CONFIRMATION_CHECKS = 2;
+const ALERT_COOLDOWN_MS = 10000;
+
+const WASM_PATH = '/mediapipe/wasm';
+const MODEL_PATH = '/models/blaze_face_short_range.tflite';
+
+function devLog(...args) {
+  if (import.meta.env.DEV) console.info('[face-detection]', ...args);
+}
+
+export function useFaceDetection({ videoRef, stream, enabled, onEvent }) {
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!enabled || !stream) return undefined;
+
+    let active = true;
+    let detector;
+    let timer;
+    let absenceStartedAt = null;
+    let lastAbsenceAlertAt = 0;
+    let multipleFaceChecks = 0;
+    let lastMultipleFaceAlertAt = 0;
+
+    const emitDetectionEvent = (eventType, details) => {
+      onEvent(eventType, details);
+      devLog('emitted', eventType, details);
+    };
+
+    const inspectFrame = () => {
+      const video = videoRef.current;
+      if (!active || !detector || !video || video.readyState < 2 || !video.videoWidth) return;
+
+      try {
+        const result = detector.detectForVideo(video, performance.now());
+        const faceCount = result.detections?.length || 0;
+        const now = Date.now();
+
+        if (faceCount === 0) {
+          if (absenceStartedAt === null) absenceStartedAt = now;
+          if (now - absenceStartedAt >= ABSENCE_THRESHOLD_MS && now - lastAbsenceAlertAt >= ALERT_COOLDOWN_MS) {
+            emitDetectionEvent('face_absent', { message: 'No face detected in the candidate camera frame.', durationMs: now - absenceStartedAt });
+            lastAbsenceAlertAt = now;
+          }
+        } else {
+          absenceStartedAt = null;
+        }
+
+        if (faceCount > 1) {
+          multipleFaceChecks += 1;
+          if (multipleFaceChecks >= MULTIPLE_FACE_CONFIRMATION_CHECKS && now - lastMultipleFaceAlertAt >= ALERT_COOLDOWN_MS) {
+            emitDetectionEvent('multiple_faces', { message: 'More than one face detected in the candidate camera frame.', faceCount });
+            lastMultipleFaceAlertAt = now;
+          }
+        } else {
+          multipleFaceChecks = 0;
+        }
+      } catch (detectionError) {
+        console.warn('[face-detection] frame inspection failed', detectionError);
+      }
+    };
+
+    const start = async () => {
+      try {
+        devLog('loading local face detector model');
+        const vision = await FilesetResolver.forVisionTasks(WASM_PATH);
+        detector = await FaceDetector.createFromOptions(vision, {
+          baseOptions: { modelAssetPath: MODEL_PATH },
+          runningMode: 'VIDEO',
+          minDetectionConfidence: 0.5,
+        });
+        if (!active) {
+          detector.close();
+          return;
+        }
+        setError('');
+        devLog('face detector ready');
+        timer = window.setInterval(inspectFrame, CHECK_INTERVAL_MS);
+      } catch (loadError) {
+        console.error('[face-detection] model could not be loaded', loadError);
+        if (active) setError('Face detection is unavailable. Camera monitoring is still active.');
+      }
+    };
+
+    void start();
+    return () => {
+      active = false;
+      if (timer) window.clearInterval(timer);
+      if (detector) detector.close();
+    };
+  }, [enabled, onEvent, stream, videoRef]);
+
+  return { error };
+}
+
+client/src/components/CameraPreview.jsx (lines 1-10)
+  Changed the component to accept an optional forwarded ref while preserving existing preview behavior:
+
+import { forwardRef, useEffect, useRef } from 'react';
+
+const CameraPreview = forwardRef(function CameraPreview({ stream, muted = false, label = 'Camera preview' }, forwardedRef) {
+  const localRef = useRef(null);
+  const ref = forwardedRef || localRef;
+  useEffect(() => { if (ref.current && stream) ref.current.srcObject = stream; }, [ref, stream]);
+  return <div className="video-box"><video ref={ref} autoPlay playsInline muted={muted} /><span>{label}</span></div>;
+});
+
+export default CameraPreview;
+
+client/src/hooks/useCamera.js (lines 6-14)
+  Added cleanup so the existing webcam tracks stop when the interview component unmounts:
+
+    let mediaStream;
+    navigator.mediaDevices?.getUserMedia({ video: true, audio: true })
+      .then((media) => { mediaStream = media; if (active) setStream(media); else media.getTracks().forEach(t => t.stop()); })
+      .catch(() => { if (active) setError('Camera/microphone permission was denied or no device is available.'); });
+    return () => { active = false; mediaStream?.getTracks().forEach(t => t.stop()); };
+
+client/src/pages/InterviewRoom.jsx
+  Added imports and the existing-video ref:
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useFaceDetection } from '../hooks/useFaceDetection';
+  const detectionVideoRef = useRef(null);
+
+  const emitEvent = useCallback((eventType, details = {}) => { if (socket?.connected && ready) socket.emit('monitor:event', { eventType, details }, result=>{ if (result?.error) console.warn(result.error); }); }, [ready, socket]);
+  const { error: faceDetectionError } = useFaceDetection({ videoRef: detectionVideoRef, stream, enabled: ready, onEvent: emitEvent });
+
+  The existing camera preview now passes that ref, and the candidate monitoring panel only adds a non-technical model-error message when needed:
+
+  <CameraPreview ref={detectionVideoRef} stream={stream} muted label="Your camera (not recorded)"/>
+  {faceDetectionError&&<p className="muted">{faceDetectionError}</p>}
+
+Backend and recruiter UI
+------------------------
+No backend or recruiter files were changed. Existing server support already allows face_absent and multiple_faces, maps them to medium/high severity, stores occurred_at, and broadcasts monitor:event:new. RecruiterDashboard already listens for that event and renders AlertFeed.
+
+Verification performed
+----------------------
+- npm install @mediapipe/tasks-vision@^0.10.22 completed successfully.
+- npm run build completed successfully after integration.
+- No automated test script exists in client/package.json.
+
+Manual testing
+--------------
+1. Start MySQL, the server, and the Vite client as described in README.md.
+2. Sign in as recruiter, create an interview, and open its monitor.
+3. Join the session as candidate in a second browser window and allow camera/microphone access.
+4. Keep one face visible for at least 10 seconds: no face-related alert should appear.
+5. Move out of camera view for less than 3 seconds: no face_absent alert should appear.
+6. Remain out of view for more than 3 seconds: recruiter should receive one medium Face absent alert without refreshing.
+7. Return to camera view and confirm the absence condition recovers.
+8. Place two faces in the frame for at least two detector checks (about 1.5 seconds): recruiter should receive one high Multiple faces detected alert.
+9. Confirm the candidate sees only the monitoring connection panel and no alert feed/history.
+10. Confirm the recruiter video preview, browser-event alerts, question navigation, and answer saving still work.
+
+Limitations
+-----------
+Detection is an indicator, not proof of misconduct. Lighting, camera angle, occlusion, low resolution, and browser/device performance can affect results. The model runs locally on the candidate browser; frames are not recorded, uploaded, or used for identity recognition.

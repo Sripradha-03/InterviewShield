@@ -1,0 +1,164 @@
+InterviewShield Phase 3 audio-monitoring implementation record
+
+Privacy and capability boundary
+-------------------------------
+This MVP uses the existing candidate MediaStream microphone track with the browser Web Audio API. It measures local signal energy only. It does not record audio, upload raw audio, create transcripts, recognize identities, or establish how many speakers are present. Simple browser volume/spectral energy cannot reliably distinguish candidate speech from background speech or identify a second speaker, so the implementation emits only a low-confidence possible_background_speech signal.
+
+Files changed
+-------------
+
+client/src/hooks/useAudioMonitoring.js (new file, lines 1-119)
+  Exact generated source:
+
+import { useEffect, useState } from 'react';
+
+const SAMPLE_INTERVAL_MS = 250;
+const QUIET_PAUSE_MS = 2500;
+const SUSTAINED_ACTIVITY_MS = 1500;
+const RECOVERY_QUIET_MS = 1200;
+const ALERT_COOLDOWN_MS = 15000;
+const MIN_ACTIVITY_RMS = 0.035;
+
+function devLog(...args) {
+  if (import.meta.env.DEV) console.info('[audio-monitoring]', ...args);
+}
+
+export function useAudioMonitoring({ stream, enabled, onEvent }) {
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!enabled || !stream) return undefined;
+
+    const audioTrack = stream.getAudioTracks()[0];
+    if (!audioTrack || audioTrack.readyState !== 'live') {
+      setError('Audio monitoring is unavailable because no live microphone track was found.');
+      return undefined;
+    }
+
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) {
+      setError('Audio monitoring is unavailable in this browser.');
+      return undefined;
+    }
+
+    let active = true;
+    let timer;
+    let audioContext;
+    let source;
+    let analyser;
+    let quietStartedAt = null;
+    let speechStartedAt = null;
+    let pauseReady = false;
+    let episodeAlerted = false;
+    let lastAlertAt = 0;
+    let noiseFloor = 0.01;
+
+    const inspectAudio = () => {
+      if (!active || !analyser || audioTrack.readyState !== 'live') return;
+      try {
+        const samples = new Uint8Array(analyser.fftSize);
+        analyser.getByteTimeDomainData(samples);
+        const rms = Math.sqrt(samples.reduce((sum, sample) => {
+          const normalized = (sample - 128) / 128;
+          return sum + normalized * normalized;
+        }, 0) / samples.length);
+        const now = Date.now();
+        const activityThreshold = Math.max(MIN_ACTIVITY_RMS, noiseFloor * 2.5);
+        const speechLikeActivity = rms >= activityThreshold;
+
+        if (!speechLikeActivity) {
+          noiseFloor = noiseFloor * 0.9 + rms * 0.1;
+          if (quietStartedAt === null) quietStartedAt = now;
+          if (now - quietStartedAt >= QUIET_PAUSE_MS && !episodeAlerted) pauseReady = true;
+          speechStartedAt = null;
+          if (episodeAlerted && now - quietStartedAt >= RECOVERY_QUIET_MS) {
+            episodeAlerted = false;
+            pauseReady = false;
+            devLog('audio activity condition cleared');
+          }
+          return;
+        }
+
+        if (speechStartedAt === null) speechStartedAt = now;
+        if (pauseReady && !episodeAlerted && now - speechStartedAt >= SUSTAINED_ACTIVITY_MS && now - lastAlertAt >= ALERT_COOLDOWN_MS) {
+          onEvent('possible_background_speech', {
+            confidence: 'low',
+            activityDurationMs: now - speechStartedAt,
+            pauseDurationMs: quietStartedAt ? now - quietStartedAt : QUIET_PAUSE_MS,
+            message: 'Sustained audio activity began after a quiet pause; this does not identify the speaker.',
+          });
+          lastAlertAt = now;
+          episodeAlerted = true;
+          devLog('emitted possible_background_speech', { rms, activityThreshold });
+        }
+        quietStartedAt = null;
+        pauseReady = false;
+      } catch (analysisError) {
+        console.warn('[audio-monitoring] analysis failed', analysisError);
+      }
+    };
+
+    const start = async () => {
+      try {
+        audioContext = new AudioContextClass();
+        source = audioContext.createMediaStreamSource(stream);
+        analyser = audioContext.createAnalyser();
+        analyser.fftSize = 1024;
+        analyser.smoothingTimeConstant = 0.8;
+        source.connect(analyser);
+        await audioContext.resume();
+        if (!active) return;
+        setError('');
+        devLog('local audio activity monitor ready');
+        timer = window.setInterval(inspectAudio, SAMPLE_INTERVAL_MS);
+      } catch (startError) {
+        console.error('[audio-monitoring] could not start local analysis', startError);
+        if (active) setError('Audio monitoring is unavailable. Webcam and interview monitoring are still active.');
+      }
+    };
+
+    void start();
+    return () => {
+      active = false;
+      if (timer) window.clearInterval(timer);
+      source?.disconnect();
+      analyser?.disconnect();
+      if (audioContext && audioContext.state !== 'closed') void audioContext.close();
+    };
+  }, [enabled, onEvent, stream]);
+
+  return { error };
+}
+
+client/src/pages/InterviewRoom.jsx
+  Added:
+
+import { useAudioMonitoring } from '../hooks/useAudioMonitoring';
+  const { error: audioMonitoringError } = useAudioMonitoring({ stream, enabled: ready, onEvent: emitEvent });
+  {audioMonitoringError&&<p className="muted">{audioMonitoringError}</p>}
+
+The existing useCamera stream is passed directly to the hook. No second getUserMedia call was added. The existing emitEvent function is reused, so events flow through monitor:event and the unchanged backend persistence/broadcast path.
+
+Backend and recruiter UI
+------------------------
+No backend or recruiter files were changed. Existing event support already accepts possible_background_speech and multiple_speakers, persists event details/timestamps, assigns severity, and broadcasts monitor:event:new to the recruiter. This MVP intentionally does not emit multiple_speakers because it cannot reliably determine speaker count without a trained model or diarization system.
+
+Verification performed
+----------------------
+- npm run build completed successfully after the audio-monitoring changes.
+- npm run showed only dev, build, and preview scripts; no automated test script is configured.
+
+Manual testing
+--------------
+1. Start MySQL, the backend, and the Vite client.
+2. Open the recruiter monitor and join the same session as candidate in a second browser window.
+3. Speak normally throughout an interview; the analyzer should not repeatedly alert because it requires a quiet pause and sustained activity, plus cooldown/recovery.
+4. Stay quiet for at least 2.5 seconds, then create sustained audio for at least 1.5 seconds. The recruiter should receive one possible-background-speech alert without refreshing.
+5. Continue audio activity and confirm no alert appears every second.
+6. Return to quiet for at least 1.2 seconds, then repeat after the cooldown to verify recovery behavior.
+7. Deny microphone access or use a browser without AudioContext and confirm the candidate gets a concise availability message while webcam/interview monitoring continues.
+8. Confirm no candidate alert feed appears and the recruiter webcam preview, face alerts, browser alerts, navigation, and answer saving still work.
+
+Limitations
+-----------
+The event is only an audio-activity indicator. It can be caused by ordinary candidate speech after a pause, nearby speech, music, keyboard noise, fan noise, or microphone gain changes. It cannot prove cheating, identify a speaker, distinguish the candidate from another person, count speakers, or provide a transcript.

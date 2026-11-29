@@ -1,0 +1,176 @@
+InterviewShield Phase 2.1 Risk Engine Validation and False-Positive Audit
+==========================================================================
+
+Project:
+C:\Users\India\Desktop\interviewshield-local-mvp\interviewshield
+
+Scope:
+Audited and regression-tested the existing risk-scoring engine, policy,
+historical/live event merge behavior, recruiter dashboard integration, and
+existing regression tests.
+
+CONCRETE ISSUE FOUND
+--------------------
+
+Severity: Medium — explanation/evidence inconsistency.
+
+Scenario:
+When tab_hidden and window_blur events exceeded their shared correlation cap,
+the numeric score was correctly reduced to the combined cap of 8 points, but:
+- Per-type evidence still reported the raw individual contributions.
+- The reason list could describe both uncapped contributions.
+- The explanation therefore did not reconcile cleanly with the final score.
+
+Example before the fix:
+- tab_hidden raw contribution: 8
+- window_blur raw contribution: 8
+- final correlated score contribution: 8
+- evidence presentation could appear to total 16 even though the score used 8.
+
+Fix:
+- Each correlated event type now reports rawContribution and effective
+  contribution separately.
+- When the shared cap applies, tab_hidden and window_blur effective contributions
+  are zeroed in the per-type summary.
+- evidenceSummary.correlatedContext reports the one effective capped contribution.
+- The reason list reports one “Tab/focus context cluster” explanation.
+- Added a regression assertion for this exact consistency requirement.
+
+No other correctness defect was found in the audited scoring behavior.
+
+FILES MODIFIED
+--------------
+
+shared/riskScoring.js
+Location:
+C:\Users\India\Desktop\interviewshield-local-mvp\interviewshield\shared\riskScoring.js
+
+Changes:
+- Fixed correlated-event evidence/reason reconciliation.
+- Made the supplied policy configuration control recognized event types and
+  priority thresholds.
+- Preserved score bounds, deduplication, per-type caps, and deterministic output.
+
+RISK_SCORING_POLICY.md
+Location:
+C:\Users\India\Desktop\interviewshield-local-mvp\interviewshield\RISK_SCORING_POLICY.md
+
+Changes:
+- Documented raw versus effective contributions for the correlated tab/focus
+  cluster.
+- Documented how the explanation remains consistent with the capped score.
+
+client/src/pages/RecruiterDashboard.jsx
+Location:
+C:\Users\India\Desktop\interviewshield-local-mvp\interviewshield\client\src\pages\RecruiterDashboard.jsx
+
+Changes:
+- The dashboard now renders all generated scoring reasons instead of truncating
+  the list to four reasons.
+- Existing loading, error, empty, historical-event, live-event, WebRTC, and
+  session authorization behavior remains unchanged.
+
+server/test/riskScoring.test.js
+Location:
+C:\Users\India\Desktop\interviewshield-local-mvp\interviewshield\server\test\riskScoring.test.js
+
+Changes:
+- Updated correlated-event expectations to distinguish raw and effective
+  contributions.
+- Added a regression assertion that explanations do not claim uncapped scoring.
+- Added a test proving custom policy thresholds and configured event types are
+  honored.
+
+No new dependencies, database changes, API changes, migrations, seeds, AI
+models, paid APIs, Docker files, deployment files, or environment changes were
+added.
+
+VALIDATION COVERAGE
+-------------------
+
+Verified by automated tests:
+- Deterministic score output.
+- Score minimum and maximum bounds.
+- Empty event set behavior.
+- Weak single-event priority behavior.
+- Correlated tab_hidden/window_blur cap and explanation consistency.
+- Per-type repeated-event caps.
+- Possible background speech contributes zero points.
+- A single multiple_faces event is not high priority.
+- Persistent multiple_faces follows the documented cap and threshold.
+- Duplicate event IDs and duplicate fingerprints.
+- Unknown, malformed, and missing events.
+- Event ordering independence.
+- Custom policy configuration.
+- Session isolation through stateless scoring inputs.
+
+TEST RESULTS
+------------
+
+Client:
+Command:
+cd C:\Users\India\Desktop\interviewshield-local-mvp\interviewshield\client
+npm.cmd test
+
+Result:
+- 3 tests passed.
+- 0 tests failed.
+
+Server:
+Command:
+cd C:\Users\India\Desktop\interviewshield-local-mvp\interviewshield\server
+npm.cmd test
+
+Result:
+- 19 tests passed.
+- 0 tests failed.
+
+Frontend build:
+Command:
+cd C:\Users\India\Desktop\interviewshield-local-mvp\interviewshield\client
+npm.cmd run build
+
+Result:
+- Build passed successfully.
+
+Backend syntax checks:
+- server/src/server.js passed.
+- server/src/routes/interviews.js passed.
+- server/src/routes/questions.js passed.
+- server/src/sockets/index.js passed.
+- server/src/services/eventService.js passed.
+- server/src/services/riskScoring.js passed.
+- shared/riskScoring.js passed.
+
+SYNTHETIC VERSUS RUNTIME VERIFICATION
+--------------------------------------
+
+The risk-engine tests use deterministic synthetic event fixtures. They verify
+software correctness, bounds, deduplication, caps, policy behavior, and
+explanations only.
+
+They do not establish:
+- Real-world face detector accuracy.
+- Real-world false-positive rates.
+- Camera or microphone behavior on a phone.
+- WebRTC behavior over LAN HTTPS.
+- Live Socket.IO behavior between separate devices.
+- Live MySQL retrieval or production authorization behavior.
+
+FALSE-POSITIVE MEASUREMENT
+--------------------------
+
+No measured false-positive rate exists. Representative labeled data and a
+controlled evaluation protocol have not been collected. The scoring policy is
+conservative by design, but that is not an accuracy measurement.
+
+REMAINING MANUAL CHECKS
+-----------------------
+
+1. Open two real sessions and confirm switching sessions changes the score and
+   reasons without carrying over prior events.
+2. Verify recruiter authorization prevents viewing another session's score.
+3. Generate real monitoring events from a browser and confirm live score updates.
+4. Confirm successful history loading shows score 0/low for an empty session,
+   while history errors do not display a misleading score.
+5. Test phone camera, microphone, local Whisper, and WebRTC behavior separately.

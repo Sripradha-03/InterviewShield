@@ -1,0 +1,159 @@
+InterviewShield Phase 1 face-verification model audit
+
+Date: 2026-10-25
+
+Decision
+--------
+Do not integrate face identity verification yet. The required model asset,
+license/provenance approval, preprocessing validation, and comparison threshold
+are not all available. The existing application must continue reporting
+Verification unavailable rather than producing an unverified match.
+
+Phase 2 concrete investigation
+------------------------------
+The official Luxonis model page identifies the variant as
+`arcface:lfw-112x112`, with model type ONNX, input `[1, 3, 112, 112]`, BGR
+un-normalized input, output `[1, 512]`, and an embedding output. It labels the
+listing MIT/commercial use. However, the corresponding Luxonis depthai-model-zoo
+README describes its MobileFaceNet ArcFace distribution as non-commercial
+research-only and refers back to InsightFace licensing. These are not equivalent
+artifacts or compatible license statements, so the distribution is not cleared
+for InterviewShield use.
+
+The OpenCV Zoo SFace alternative has an exact file name,
+`face_recognition_sface_2021dec.onnx`, and official code documenting OpenCV
+alignCrop, feature extraction, cosine matching, and a documented cosine threshold
+of 0.363. Its model directory contains an Apache-2.0 license file. However, the
+OpenCV maintainers' open commercial-use issue asks for unresolved confirmation of
+training-data provenance, upstream authorization, and commercial downstream use
+for the weights. Therefore the weights' intended commercial use is not sufficiently
+clear for this project either.
+
+Asset/download result
+---------------------
+No model was downloaded. Direct PowerShell HEAD requests to the official GitHub
+raw URL, Luxonis model-zoo URL, and Luxonis model page all failed in this
+environment with DNS error `No such host is known`. No model directory or model
+file was created, no checksum was available locally, and no integrity check could
+be performed.
+
+AuraFace follow-up
+------------------
+The requested AuraFace-v1 candidate was inspected at the official repository:
+`fal/AuraFace-v1`, version 1.0, Apache-2.0 model-card/license declaration.
+The repository lists `glintr100.onnx` (261 MB), `scrfd_10g_bnkps.onnx` (16.9 MB),
+`1k3d68.onnx`, `2d106det.onnx`, and `genderage.onnx`. The model card describes
+ResNet100 with ArcFace-style loss, and its example uses InsightFace FaceAnalysis
+with CPU fallback. The card describes a commercial training dataset but does not
+provide a dataset name or an independent accuracy/threshold calibration for
+InterviewShield.
+
+A direct PowerShell download was attempted once for the exact `glintr100.onnx`,
+`scrfd_10g_bnkps.onnx`, and `LICENSE.md` files into a temporary dedicated
+`local-models/auraface-v1` directory. All three requests failed with
+`No such host is known` for `huggingface.co`; no files remained in the directory.
+No checksum or official file-integrity metadata was therefore obtained.
+
+AuraFace input/alignment status
+-------------------------------
+The repository identifies AuraFace as an InsightFace-compatible recognition
+model, but the model card does not specify the exact tensor shape, channel order,
+normalization constants, face alignment landmarks, or a verification threshold for
+the raw ONNX checkpoint. The included SCRFD detector would also require its own
+local model validation. Those contracts cannot be assumed from the filenames.
+
+Runtime result
+--------------
+The installed client package includes ONNX Runtime transitively, but the server
+does not declare a direct ONNX face-verification runtime. No local ONNX session
+was initialized and no standalone inference script was run because there was no
+cleared model asset to execute.
+
+Standalone samples/results
+--------------------------
+No permitted sample images were available or committed. Matching and
+non-matching inference results: not performed. No similarity or threshold result
+was fabricated.
+
+Repository inspection
+--------------------
+Inspected:
+- IDENTITY_VERIFICATION_IMPLEMENTATION_REPORT.txt
+- server/src/routes/interviews.js
+- server/src/services/referencePhoto.js
+- client/src/pages/RecruiterDashboard.jsx
+- client/src/pages/InterviewRoom.jsx
+- client/src/components/CameraPreview.jsx
+- client/src/hooks/useWebRTC.js
+- client/src/hooks/useHeadPoseGaze.js
+- client/package.json and server/package.json
+- database/003_identity_reference_photos.sql
+- server/test/referencePhotoRoutes.test.js
+
+Current architecture
+--------------------
+- Recruiter reference photos are validated, stored privately, and linked to one
+  recruiter-owned interview session.
+- Candidate and recruiter authorization already protects the interview session.
+- Candidate video reaches the recruiter through the existing WebRTC flow.
+- MediaPipe Face Landmarker is used only for approximate head-pose/gaze display.
+- No endpoint currently exposes a reference photo to a verification worker or
+  recruiter browser, and no endpoint accepts a candidate frame for comparison.
+- No face embedding, alignment, comparison, retry, or persisted verification
+  result pipeline exists.
+
+Model/runtime investigation
+---------------------------
+The installed client dependency @huggingface/transformers is 3.8.1 and includes
+ONNX Runtime packages transitively. No face-verification model file exists in the
+repository or client public model directory. The server does not declare a direct
+face-verification runtime dependency.
+
+The investigated onnx-community/arcface-onnx model card documents a 112x112 RGB
+face crop, 512-dimensional output, and cosine similarity example, but does not
+provide a clear redistribution license in the model card. It therefore cannot be
+approved for this project solely from that listing.
+
+The Luxonis ArcFace listing identifies a model variant with MIT/commercial-use
+metadata and documents NCHW BGR input and a 512-dimensional output. However, the
+exact local model file, reproducible download source, face-alignment contract,
+and redistribution package needed by this project were not obtained or validated.
+
+No model was downloaded, no dependency was installed, and no arbitrary threshold
+was selected. No real inference was executed.
+
+Why production integration is blocked
+--------------------------------------
+Adding an ONNX session without the verified model file would not implement face
+verification. Using MediaPipe landmarks would be face detection/landmark analysis,
+not identity comparison. Choosing a threshold without permitted validation data
+would create an unsupported match claim. These would violate the attached request.
+
+Exact next action required
+--------------------------
+Approve a specific model distribution and license, obtain its exact local model
+asset, document its input/output and face-alignment requirements, then run a local
+smoke test with permitted matching and non-matching sample images. Only after that
+should a small local verification service or browser worker be added.
+
+Files changed
+-------------
+- This report only: IDENTITY_VERIFICATION_PHASE1_MODEL_AUDIT.txt
+- No production source, database schema, environment configuration, risk-scoring,
+  monitoring, invitation, WebRTC, answer, identity-photo, or head-pose/gaze files
+  were changed.
+
+Existing checks remain applicable
+---------------------------------
+- Client tests: 12 passed.
+- Server tests: 35 passed.
+- Frontend build: passed.
+- Backend syntax checks: passed.
+- Real model loading/inference: not performed.
+- Browser/WebRTC identity comparison: not performed.
+
+Safety status
+-------------
+Reference-photo registration remains separate from identity status. Identity
+verification remains Verification unavailable. No identity result affects
+shared/riskScoring.js, monitoring history, answer assistance, or head-pose/gaze.

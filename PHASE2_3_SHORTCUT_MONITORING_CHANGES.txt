@@ -1,0 +1,228 @@
+InterviewShield Phase 2.3 Shortcut Monitoring Changes
+======================================================
+
+Project:
+C:\Users\India\Desktop\interviewshield-local-mvp\interviewshield
+
+Purpose:
+Added candidate-page monitoring for Ctrl/Command+C, Ctrl/Command+V, and
+Ctrl/Command+P using the existing monitoring event, Socket.IO, persistence,
+recruiter history, and risk-scoring architecture.
+
+No database schema, migration, seed, environment, dependency, Docker,
+deployment, AI model, or cloud API changes were added.
+
+FILES CREATED
+-------------
+
+client/src/utils/shortcutMonitoring.js
+Location:
+C:\Users\India\Desktop\interviewshield-local-mvp\interviewshield\client\src\utils\shortcutMonitoring.js
+
+Changes:
+- Added getShortcutEvent().
+- Detects Control+C/V/P on Windows/Linux.
+- Detects Command+C/V/P on macOS.
+- Ignores repeated keydown events.
+- Ignores unrelated and unmodified keys.
+- Does not prevent the browser's normal shortcut behavior.
+- Added isRecentShortcut() for duplicate browser-event suppression.
+
+client/test/shortcutMonitoring.test.js
+Location:
+C:\Users\India\Desktop\interviewshield-local-mvp\interviewshield\client\test\shortcutMonitoring.test.js
+
+Tests added:
+- Control shortcut detection.
+- Command shortcut detection.
+- Uppercase key normalization.
+- Repeated-key and unrelated-key rejection.
+- Recent matching browser-event suppression window.
+
+FILES MODIFIED
+--------------
+
+client/src/pages/InterviewRoom.jsx
+Location:
+C:\Users\India\Desktop\interviewshield-local-mvp\interviewshield\client\src\pages\InterviewRoom.jsx
+
+Changes:
+- Added candidate-page-only keydown monitoring.
+- Added copy, paste, and beforeprint browser-event listeners.
+- Emits:
+  - copy_attempt
+  - paste_attempt
+  - print_attempt
+- Supports Control and Command modifiers.
+- Keyboard shortcuts are logged but not blocked.
+- Listeners are attached only while monitoring is ready.
+- Listeners are removed during component cleanup.
+- Browser events that follow a matching shortcut within one second are not
+  emitted again as duplicate attempts.
+- Browser-only actions without a matching keydown still generate an event when
+  the browser exposes copy, paste, or beforeprint events.
+- Event details contain only detection type, modifier, and key metadata.
+- Clipboard contents are not included in shortcut events.
+- Existing large_paste behavior remains active. It records only character count
+  and field metadata, not pasted text content.
+
+client/src/components/AlertFeed.jsx
+Location:
+C:\Users\India\Desktop\interviewshield-local-mvp\interviewshield\client\src\components\AlertFeed.jsx
+
+Changes:
+- Added human-readable labels:
+  - Copy shortcut detected
+  - Paste shortcut detected
+  - Print shortcut detected
+- Labels describe detection only and do not claim cheating or successful action.
+
+client/src/pages/RecruiterDashboard.jsx
+Location:
+C:\Users\India\Desktop\interviewshield-local-mvp\interviewshield\client\src\pages\RecruiterDashboard.jsx
+
+Changes:
+- Added copy_attempt, paste_attempt, and print_attempt to monitoring summary
+  event counters.
+- Existing live event history receives the new events through the unchanged
+  monitor:event:new Socket.IO channel.
+- Existing session-specific event merge and score recalculation remain in use.
+
+server/src/services/eventService.js
+Location:
+C:\Users\India\Desktop\interviewshield-local-mvp\interviewshield\server\src\services\eventService.js
+
+Changes:
+- Added the three event types to the existing allow-list:
+  - copy_attempt
+  - paste_attempt
+  - print_attempt
+- Added conservative low severity mappings for all three.
+- Existing candidate-session authorization, persistence, cooldown, and Socket.IO
+  broadcast behavior remains unchanged.
+
+shared/riskScoring.js
+Location:
+C:\Users\India\Desktop\interviewshield-local-mvp\interviewshield\shared\riskScoring.js
+
+Changes:
+- Bumped the policy version from risk-v1 to risk-v2 because the scoring policy
+  now includes three additional event types.
+- Added scoring weights and caps:
+  - copy_attempt: 5 points, cap 10.
+  - paste_attempt: 5 points, cap 10.
+  - print_attempt: 8 points, cap 16.
+- Existing event weights, caps, thresholds, deduplication, bounds, and
+  correlated-event behavior remain unchanged.
+
+RISK_SCORING_POLICY.md
+Location:
+C:\Users\India\Desktop\interviewshield-local-mvp\interviewshield\RISK_SCORING_POLICY.md
+
+Changes:
+- Updated policy version to risk-v2.
+- Documented the three new event weights and caps.
+- Documented that the values are engineering starting points, not validated
+  misconduct evidence.
+
+server/test/eventService.test.js
+Location:
+C:\Users\India\Desktop\interviewshield-local-mvp\interviewshield\server\test\eventService.test.js
+
+Tests added or updated:
+- Updated the event allow-list expectation.
+- Verified low severity for the three new event types.
+- Verified each new event type is accepted and persisted through recordEvent().
+
+server/test/riskScoring.test.js
+Location:
+C:\Users\India\Desktop\interviewshield-local-mvp\interviewshield\server\test\riskScoring.test.js
+
+Tests added or updated:
+- Verified individual shortcut contributions.
+- Verified copy cap of 10.
+- Verified paste cap of 10.
+- Verified print cap of 16.
+- Verified a single print shortcut remains low priority.
+- Existing risk, duplicate, correlation, ordering, bounds, malformed-event,
+  and session-isolation tests remain present.
+
+TESTING.md
+Location:
+C:\Users\India\Desktop\interviewshield-local-mvp\interviewshield\TESTING.md
+
+Changes:
+- Documented shortcut monitoring automated coverage.
+- Added manual browser checks for context-menu and browser-menu behavior.
+
+EVENT DETECTION AND DUPLICATE HANDLING
+--------------------------------------
+
+Keyboard shortcut detection:
+- document keydown listener.
+- Control or Command modifier required.
+- C maps to copy_attempt.
+- V maps to paste_attempt.
+- P maps to print_attempt.
+- Repeated keydown events are ignored.
+
+Browser events:
+- copy event can create copy_attempt when no recent matching shortcut exists.
+- paste event can create paste_attempt when no recent matching shortcut exists.
+- beforeprint can create print_attempt when no recent matching shortcut exists.
+- Matching browser events within one second of a shortcut are suppressed.
+- Existing server three-second same-event-type cooldown remains active as a
+  second protection against duplicate persistence.
+- Existing client event-ID/fingerprint merge prevents historical/live duplicate
+  display and scoring.
+
+RISK POLICY VERSION AND VALUES
+------------------------------
+
+Policy version: risk-v2.
+
+- copy_attempt: 5 points per unique event, maximum 10.
+- paste_attempt: 5 points per unique event, maximum 10.
+- print_attempt: 8 points per unique event, maximum 16.
+- Existing large_paste remains 8 points with cap 16.
+- Low priority: 0–19.
+- Medium priority: 20–59.
+- High priority: 60–100 and displayed as “Review recommended”.
+
+TEST RESULTS
+------------
+
+Client tests:
+- 6 passed.
+- 0 failed.
+
+Server tests:
+- 20 passed.
+- 0 failed.
+
+Frontend production build:
+- npm.cmd run build passed successfully.
+
+Backend syntax checks passed for:
+- server/src/server.js
+- server/src/routes/interviews.js
+- server/src/routes/questions.js
+- server/src/sockets/index.js
+- server/src/services/eventService.js
+- server/src/services/riskScoring.js
+- shared/riskScoring.js
+
+LIMITATIONS AND MANUAL CHECKS
+-----------------------------
+
+- Browser shortcut behavior varies by browser and operating system.
+- Browser menu and context-menu actions may not expose identical events.
+- A detected shortcut is not proof that copy, paste, or print succeeded.
+- The system does not inspect other tabs, applications, or operating-system
+  activity.
+- Clipboard contents and pasted text are not stored or transmitted as shortcut
+  event details.
+- Existing large_paste records only size metadata, not text contents.
+- No live browser, phone, or cross-device test was performed.
+- No false-positive rate has been measured.
+- The weights are provisional engineering choices, not validated evidence.

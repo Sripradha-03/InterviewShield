@@ -1,0 +1,211 @@
+InterviewShield Phase 1 Cross-Device Mobile Interviews
+=======================================================
+
+This file documents all files changed or created for Phase 1 cross-device
+candidate interview invitations.
+
+
+NEW FILES
+=========
+
+database/002_invitation_tokens.sql
+----------------------------------
+- Adds the interview_invitation_tokens table for existing installations.
+- Stores only SHA-256 token hashes, never raw invitation tokens.
+- Stores session ownership, creator, creation time, expiration time, and
+  revocation time.
+- Uses foreign keys to interview_sessions and users.
+- Uses CREATE TABLE IF NOT EXISTS to preserve existing data.
+
+client/src/config/runtime.js
+----------------------------
+- Centralizes frontend runtime configuration.
+- Reads VITE_API_URL for the backend API base URL.
+- Reads VITE_SOCKET_URL for Socket.IO.
+- Reads VITE_FRONTEND_ORIGIN for generated invitation links.
+- Falls back to the current browser origin rather than hardcoding a localhost
+  connection.
+
+client/.env.example
+-------------------
+- Provides example LAN configuration for Vite.
+- Documents VITE_API_URL, VITE_SOCKET_URL, and VITE_FRONTEND_ORIGIN.
+- Uses a placeholder PC LAN IP that must be replaced before phone testing.
+
+server/.env.example
+-------------------
+- Provides backend configuration examples for port, JWT, MySQL, and CORS.
+- Adds CLIENT_ORIGINS for exact comma-separated allowed frontend origins.
+
+client/src/mobile.css
+---------------------
+- Adds responsive styles for invitation controls and narrow phone layouts.
+- Keeps buttons, question content, answer fields, camera previews, and panels
+  usable on small screens.
+
+
+MODIFIED FILES
+==============
+
+database/schema.sql
+-------------------
+- Adds the interview_invitation_tokens table to fresh database setups.
+- The table stores:
+  - session_id
+  - token_hash
+  - created_by
+  - created_at
+  - expires_at
+  - revoked_at
+- Adds indexes and foreign-key constraints.
+
+server/src/routes/interviews.js
+-------------------------------
+- Adds cryptographically secure invitation token generation using
+  crypto.randomBytes(32).
+- Adds SHA-256 hashing before database storage.
+- Adds invitation validation logic for malformed, expired, revoked, completed,
+  or cancelled invitations.
+- Adds POST /api/interviews/:id/invitation.
+  - Requires recruiter authentication.
+  - Requires recruiter ownership of the interview session.
+  - Revokes previous active links for that session.
+  - Returns the raw token only once to the authenticated recruiter.
+  - Sets a seven-day expiration.
+- Adds GET /api/interviews/invitation/:token.
+  - Requires candidate authentication.
+  - Validates the invitation token on the backend.
+  - Checks that an existing session assignment belongs to the current candidate.
+  - Returns only safe invitation/session information.
+- Adds POST /api/interviews/invitation/:token/join.
+  - Requires candidate authentication.
+  - Revalidates the token.
+  - Assigns the current candidate to the correct session.
+  - Changes the session to active using the existing membership model.
+  - Handles concurrent assignment safely.
+- Existing session-code joining and answer submission remain available and were
+  not removed.
+
+server/src/server.js
+--------------------
+- Replaces the single fixed CORS origin with an explicit allowlist loaded from
+  CLIENT_ORIGINS or the existing CLIENT_ORIGIN setting.
+- Supports multiple comma-separated exact origins.
+- Applies the same explicit CORS policy to Express and Socket.IO.
+- Updates the startup log to show the configured allowed origins.
+- Does not disable browser security or allow arbitrary origins.
+
+client/src/api/http.js
+---------------------
+- Removes the hardcoded http://localhost:4000/api URL.
+- Uses the API value from client/src/config/runtime.js.
+- Existing bearer-token authentication behavior is unchanged.
+
+client/src/App.jsx
+------------------
+- Detects invitation URLs matching /interview/join/:token.
+- Preserves the invitation token while the candidate signs in or registers.
+- Routes authenticated candidates with an invitation to CandidateJoin.
+- Keeps the existing recruiter and session-code flows unchanged.
+
+client/src/pages/Login.jsx
+--------------------------
+- Detects when the user arrived through an invitation link.
+- Displays a candidate-specific sign-in message.
+- Defaults invitation registration to the Candidate role.
+- Hides the recruiter/candidate role selector during invitation registration.
+- Existing authentication API usage remains unchanged.
+
+client/src/pages/CandidateJoin.jsx
+----------------------------------
+- Supports both the existing manual session-code join and secure invitation
+  joining.
+- For invitation links, validates the token through the backend before joining.
+- Joins using the invitation token rather than trusting a URL session ID.
+- Shows invitation/session information and clear loading/error states.
+- Keeps the existing candidate login requirement.
+
+client/src/pages/RecruiterDashboard.jsx
+---------------------------------------
+- Adds Generate / copy candidate link to the selected interview monitor.
+- Requests a token from the recruiter-authorized backend endpoint.
+- Builds the invitation URL from VITE_FRONTEND_ORIGIN or the browser origin.
+- Copies the link with the Clipboard API when available.
+- Shows the link in a selectable field when clipboard access is unavailable.
+- Explains that generating another link revokes the previous one.
+- Uses the configurable Socket.IO URL instead of hardcoded localhost.
+- Existing recruiter monitoring, alerts, answers, and WebRTC behavior remains.
+
+client/src/pages/InterviewRoom.jsx
+----------------------------------
+- Uses the configurable Socket.IO URL.
+- Existing question navigation, answer submission, transcription, monitoring,
+  face detection, audio monitoring, and WebRTC behavior remain unchanged.
+
+client/src/hooks/useCamera.js
+-----------------------------
+- Requests the front-facing camera by default with facingMode: user.
+- Adds an explicit unsupported-browser message.
+- Improves permission-denied and unavailable-device messages.
+- Preserves audio capture and existing stream cleanup behavior.
+
+client/src/main.jsx
+-------------------
+- Imports the new mobile.css stylesheet.
+
+README.md
+---------
+- Documents Phase 1 invitation behavior.
+- Documents that localhost on a phone refers to the phone itself.
+- Documents LAN environment configuration.
+- Adds Windows Firewall commands for ports 5173 and 4000.
+- Documents the HTTPS requirement for phone camera/microphone access.
+- Explains trusted local HTTPS setup requirements.
+- Adds the manual two-device test procedure.
+- Clearly states that real-phone camera/WebRTC support must be verified on an
+  actual phone and was not claimed as tested automatically.
+
+
+FILES INTENTIONALLY NOT CHANGED
+===============================
+
+- server/src/sockets/index.js
+  Existing Socket.IO authorization and WebRTC signaling already enforce the
+  session candidate_id/recruiter_id membership rules, so no signaling rewrite
+  was necessary.
+- client/src/hooks/useWebRTC.js
+  Existing WebRTC signaling flow was reused unchanged.
+- Local Whisper worker/model files.
+  No cloud transcription or audio upload was added.
+- Existing question navigation logic.
+- Existing answer submission, face detection, audio monitoring, recruiter
+  alerts, and webcam recording behavior.
+
+
+SECURITY BEHAVIOR
+=================
+
+- Raw invitation tokens are generated with cryptographically secure randomness.
+- Only token hashes are stored in MySQL.
+- Tokens are tied to one interview session.
+- Recruiters can generate links only for their own sessions.
+- Candidates must authenticate using the existing auth system.
+- Candidate membership is checked before session access and Socket.IO joining.
+- Invalid, expired, revoked, completed, and cancelled invitations are rejected.
+- A candidate cannot replace the session identity by editing the URL token or
+  adding a different session code.
+
+
+VERIFICATION PERFORMED
+======================
+
+- Frontend production build passed with npm run build.
+- Node syntax checks passed for:
+  - server/src/server.js
+  - server/src/routes/interviews.js
+  - server/src/sockets/index.js
+  - server/src/routes/auth.js
+- Confirmed frontend Socket.IO connections no longer use hardcoded
+  http://localhost:4000.
+- Real phone camera, HTTPS trust, Wi-Fi routing, and WebRTC behavior were not
+  tested in this environment and still require the documented manual test.

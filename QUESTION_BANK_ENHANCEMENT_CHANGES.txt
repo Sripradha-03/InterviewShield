@@ -1,0 +1,202 @@
+InterviewShield Question Bank Enhancement
+=========================================
+
+Project:
+C:\Users\India\Desktop\interviewshield-local-mvp\interviewshield
+
+
+AUDIT RESULTS
+=============
+
+Existing schema:
+- question_categories stores subject/category names.
+- questions stores question text, category, question_type, difficulty, expected
+  answer, marks, and active status.
+- question_keywords stores evaluation keywords and weights.
+- session_questions stores the recruiter-selected question IDs and exact
+  question_order for each interview session.
+- answers stores candidate answers by session, session question, and candidate.
+- No schema change was needed.
+
+Existing checked-in seed data before this enhancement:
+- DBMS: 1
+- SQL: 1
+- Operating Systems: 1
+- Computer Networks: 1
+- OOP: 1
+- Cloud Computing: 0
+- Java: 0
+- Python: 0
+- Data Structures and Algorithms: 0
+- Software Engineering: 0
+- Computer Architecture: 0
+
+The live MySQL database could not be queried in this environment because the
+MySQL connection to 127.0.0.1:3306 was inaccessible. The counts above are from
+the checked-in seed file, not a claim about the live database.
+
+
+FILES CREATED
+=============
+
+client/src/components/QuestionPicker.jsx
+-----------------------------------------
+- Adds the multi-subject recruiter question-selection workflow.
+- Shows available subjects and selected/total count per subject.
+- Preserves selected questions when switching subjects.
+- Supports selecting questions from multiple subjects.
+- Prevents duplicate selection using question IDs.
+- Supports search by question text.
+- Supports difficulty filtering: easy, medium, hard, or all.
+- Supports type filtering: text, spoken, or all.
+- Shows a persistent selection summary grouped by subject.
+- Allows removing individual questions.
+- Allows clearing all selected questions in a subject.
+- Allows moving selected questions up and down to control candidate order.
+- Keeps selection in the existing ordered question ID array used by session
+  creation.
+- Does not allow custom questions; all questions come from the approved API
+  question bank.
+
+client/src/questionBank.css
+---------------------------
+- Styles the subject browser, filters, selection summary, reorder controls,
+  and mobile layout.
+- Adds responsive behavior for narrow screens.
+
+server/scripts/seed-question-bank.mjs
+--------------------------------------
+- Adds the expanded question bank using the existing MySQL schema.
+- Creates missing categories with INSERT IGNORE.
+- Adds only missing question text values.
+- Preserves existing question IDs and rows.
+- Adds question keywords with INSERT IGNORE.
+- Uses a transaction and rolls back if the seed fails.
+- Stops adding rows once the target active count for a subject is reached.
+- Prints final live counts after a successful run.
+- Uses parameterized MySQL queries.
+- Running it repeatedly does not insert duplicate question text or duplicate
+  keywords.
+
+server/package.json
+-------------------
+- Adds the command:
+  npm.cmd run seed:question-bank
+
+
+FILES MODIFIED
+==============
+
+client/src/pages/RecruiterDashboard.jsx
+---------------------------------------
+- Replaces the original flat question checklist with QuestionPicker.
+- Keeps the existing selected question state and session creation API.
+- Sends the selected question IDs in the exact recruiter-defined order.
+- Preserves interview title, duration, session creation, invitation links,
+  recruiter webcam preview, monitoring events, and answer refresh behavior.
+
+server/src/routes/interviews.js
+-------------------------------
+- Validates selected question IDs before creating an interview session.
+- Removes invalid, inactive, or unavailable question IDs from eligibility.
+- Rejects the request if any submitted ID is not an active approved question.
+- Keeps existing recruiter authentication and session ownership rules.
+- Keeps the existing ordered session_questions inserts unchanged.
+- Uses parameterized placeholders for the ID validation query.
+- Does not change answer persistence or candidate authorization.
+
+client/src/main.jsx
+-------------------
+- Imports the new questionBank.css stylesheet.
+
+
+TARGET COUNTS AFTER SEEDING
+===========================
+
+The seed contains enough curated entries to reach these active counts. The
+script adds only what is missing, so an existing database with more questions
+is not reduced or reset.
+
+- Java: 30
+- Python: 30
+- DBMS: 15
+- SQL: 15
+- DBMS + SQL combined: 30
+- Operating Systems: 30
+- Computer Networks: 30
+- Data Structures and Algorithms: 30
+- OOP: 20
+- Software Engineering: 20
+- Cloud Computing: 30
+- Computer Architecture: 20
+
+Question entries include subject association, question text, difficulty,
+text/spoken type, expected answers, and topic-specific evaluation keywords.
+
+
+DATABASE / SEED COMMANDS
+========================
+
+No schema migration is required.
+
+From PowerShell:
+
+cd C:\Users\India\Desktop\interviewshield-local-mvp\interviewshield\server
+npm.cmd run seed:question-bank
+
+The command requires the MySQL database configured in server/.env to be
+running and reachable. It prints the final category counts after committing.
+It is safe to run again.
+
+
+PROJECT START COMMANDS
+======================
+
+Backend:
+
+cd C:\Users\India\Desktop\interviewshield-local-mvp\interviewshield\server
+npm.cmd run dev
+
+Frontend:
+
+cd C:\Users\India\Desktop\interviewshield-local-mvp\interviewshield\client
+npm.cmd run dev
+
+
+VERIFICATION PERFORMED
+======================
+
+- Frontend production build passed:
+  npm.cmd run build
+- Backend syntax checks passed for server.js, interviews.js, questions.js,
+  sockets/index.js, auth.js, and seed-question-bank.mjs.
+- Frontend question-picker integration compiled successfully.
+- The seed command was attempted but could not connect to MySQL at
+  127.0.0.1:3306 in this environment, so live counts and repeated-run
+  database idempotency were not claimed as executed.
+- Browser interaction testing across three subjects, session creation with a
+  mixed text/spoken set, phone testing, and recruiter answer refresh still
+  require manual verification with the database and running application.
+
+
+MANUAL REGRESSION CHECKLIST
+===========================
+
+1. Start MySQL and run npm.cmd run seed:question-bank.
+2. Run the seed command a second time and confirm the printed counts do not
+   increase and no duplicate question text appears.
+3. Sign in as recruiter and open Create an interview.
+4. Select questions from Java, Python, and Operating Systems.
+5. Switch subjects and confirm previous selections remain checked.
+6. Search for a question and filter by difficulty and text/spoken type.
+7. Remove one question and clear another subject's selection.
+8. Reorder the remaining questions and confirm the displayed order.
+9. Create the interview and confirm the session is created successfully.
+10. Open the invitation as a candidate and confirm only that session's ordered
+    questions appear.
+11. Include both text and spoken questions and verify existing typed-answer,
+    local Whisper, Save & next, and completion behavior.
+12. Submit answers and confirm the recruiter dashboard refreshes answers for
+    the correct session only.
+13. Confirm existing webcam, monitoring, HTTPS, invitation, and authentication
+    flows still work.

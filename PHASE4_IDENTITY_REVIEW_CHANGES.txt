@@ -1,0 +1,100 @@
+InterviewShield Phase 4 — Local AuraFace Identity Review
+==========================================================
+
+Scope
+-----
+Integrated the validated local AuraFace/SCRFD pipeline as a conservative,
+server-authoritative identity-review workflow. No database schema, risk
+scoring, monitoring, WebRTC, invitation, answer-submission, Whisper, or
+head-pose/gaze logic was rewritten.
+
+Files changed
+-------------
+
+server/src/services/identityVerification.js
+  - Added local model availability checks for the ignored AuraFace model files.
+  - Reused tools/validate-auraface.mjs for detector decoding, alignment,
+    preprocessing, embedding normalization, and cosine similarity.
+  - Added cached CPU ONNX sessions and exactly-one-face validation.
+  - Added an explicit unresolved-threshold policy. Without an approved,
+    bounded environment threshold, comparison returns Review required.
+  - Keeps the latest review result in memory for recruiter display only;
+    candidate frames and embeddings are not persisted.
+
+server/src/services/referencePhoto.js
+  - Refactored image-data validation into a reusable decoder.
+  - Added candidate-frame validation with a strict 600 KB default decoded-byte
+    limit, configurable through CANDIDATE_FRAME_MAX_BYTES.
+  - Preserved the existing reference-photo validation and 600 KB limit.
+
+server/src/routes/interviews.js
+  - Added candidate-authorized POST /:id/identity-verify.
+  - Verifies the candidate is assigned to the exact interview session.
+  - Reads the recruiter-owned reference photo only from private storage.
+  - Returns candidate-safe status/reason data without raw similarity.
+  - Extended recruiter-owned GET /:id/identity-status with the latest review
+    status and recruiter-only raw similarity when available.
+  - No schema changes.
+
+server/src/sockets/index.js
+  - Added authenticated, session-scoped identity:request and identity:updated
+    notifications. These carry no image, embedding, token, or result payload.
+  - Existing WebRTC signaling and monitoring events are unchanged.
+
+client/src/pages/InterviewRoom.jsx
+  - Captures one scaled JPEG frame from the existing camera preview only after
+    an authenticated recruiter request.
+  - Sends it to the candidate identity-review route and shows Checking,
+    Review required, Unable to verify, or Verification unavailable states.
+  - Added a local-processing privacy notice and retry-safe busy handling.
+
+client/src/pages/RecruiterDashboard.jsx
+  - Added the recruiter action Request one-time identity review.
+  - Refreshes the recruiter-only identity status after the candidate responds.
+  - Shows raw cosine similarity only as a non-probabilistic review value.
+  - Keeps reference-photo registration state separate from identity-review
+    availability and status.
+
+server/test/referencePhotoRoutes.test.js
+  - Updated persisted-photo status expectation to Pending when local models are
+    available.
+  - Added regression coverage for assigned-candidate authorization and missing
+    candidate-frame validation.
+
+IDENTITY_AND_GAZE_FEATURES.md
+  - Documented the integrated local review flow, unresolved threshold policy,
+    privacy limits, and manual verification procedure.
+
+IDENTITY_VERIFICATION_IMPLEMENTATION_REPORT.txt
+  - Recorded the Phase 4 architecture, statuses, limitations, changed files,
+    and verification boundaries.
+
+Validation performed
+--------------------
+  - server: npm.cmd test — 36 passed, 0 failed.
+  - client: npm.cmd test — 12 passed, 0 failed.
+  - client: npm.cmd run build — passed; Vite transformed 84 modules.
+  - server JavaScript syntax checks for interviews.js, identityVerification.js,
+    referencePhoto.js, and sockets/index.js — passed.
+
+Not verified live
+-----------------
+  - No real browser/phone identity-review request was performed in this run.
+  - No live MySQL reference-photo lookup or private-storage verification was
+    performed in this run.
+  - No production threshold or recognition accuracy claim is made. The prior
+    real-image smoke results remain observations only.
+
+Manual test
+-----------
+1. Ensure migration 003 and the ignored AuraFace model files are present.
+2. Start HTTPS backend and frontend with the existing configured origins.
+3. Recruiter opens an owned session and registers a private reference photo.
+4. Candidate joins the same invitation and allows the existing camera.
+5. Recruiter clicks Request one-time identity review.
+6. Confirm candidate sees Checking, then a review result or a clear failure.
+7. Confirm recruiter sees Review required and raw cosine similarity marked as
+   not a probability when comparison completes.
+8. Test a blocked camera, no-face frame, multiple-face frame, unauthorized
+   session, refresh, WebRTC preview, answer submission, monitoring, and local
+   Whisper regression.

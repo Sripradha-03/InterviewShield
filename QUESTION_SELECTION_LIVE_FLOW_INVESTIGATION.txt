@@ -1,0 +1,78 @@
+InterviewShield question-selection live-flow investigation and fix
+
+Investigation findings
+----------------------
+- `QuestionPicker` receives the dashboard `selected` state and calls `onChange` only for
+  toggle, remove, clear-subject, and reorder actions.
+- `RecruiterDashboard.jsx` had one selection-clear call: `setSelected([])` inside the
+  successful `create()` handler.
+- The frontend payload is POST `/api/interviews` with `{ title, durationMinutes, questionIds }`.
+  The selected IDs are copied at click time into `selectedAtSubmit`.
+- The backend validates approved active question IDs, creates `interview_sessions`, inserts
+  `session_questions(session_id, question_id, question_order)` inside the existing MySQL
+  transaction, reads the rows back ordered by `question_order`, verifies exact order, commits,
+  and returns `interview.questionIds` and `interview.questionCount`.
+- The session-detail endpoint GET `/api/interviews/code/:code` retrieves session questions
+  through `session_questions JOIN questions ORDER BY sq.question_order`.
+- No React effect, refresh call, component initializer, or duplicate `setSelected` path was
+  found that clears selection. `refresh()` updates interviews/questions but does not touch
+  selected state.
+
+Why the symptom appeared
+-------------------------
+After successful creation, the previous UI intentionally cleared the selection. The dashboard
+did not display the created session code or persisted question count next to the cleared picker,
+so the expected post-success reset looked like lost questions. Automated tests proved the mock
+transaction path, but the UI did not prove the live session-detail response to the recruiter.
+
+Files changed
+-------------
+1. client/src/pages/RecruiterDashboard.jsx
+   - After POST success, verifies the response questionIds in exact order.
+   - Calls GET `/interviews/code/:sessionCode` and verifies the returned questionId order too.
+   - Clears selected state only after both confirmations succeed.
+   - Preserves selection on request failure or either unconfirmed/mismatched response.
+   - Shows a visible success message with session code and persisted question count.
+   - Retains the in-flight duplicate-submission guard.
+
+2. client/src/utils/sessionCreation.js
+   - Added `confirmsSessionDetailQuestions()` for exact retrieval-order validation.
+
+3. client/test/sessionCreation.test.js
+   - Added matching and mismatched session-detail question-order regression cases.
+
+4. client/src/identityGaze.css
+   - Added styling for the new success confirmation message.
+
+Previous persistence changes retained
+--------------------------------------
+The prior backend persistence confirmation remains in server/src/routes/interviews.js and
+server/test/interviewCreation.test.js. It verifies session_questions rows and returns their
+ordered IDs. No schema change was made.
+
+Live runtime verification
+-------------------------
+- No usable local HTTP response was obtained from the shell during this audit.
+- A development-server start reported port 4000 already in use, but a direct health request
+  could not connect; the owning runtime could not be safely identified.
+- The browser window was present, but computer-use policy could not determine its current URL
+  with sufficient confidence, so no browser click, request capture, or form submission was
+  performed.
+- MySQL connection probing returned EACCES. No live database query or mutation was performed.
+- Therefore this report does not claim actual runtime request/response or MySQL-row verification.
+
+Tests and build actually run
+----------------------------
+- Client `npm.cmd test`: 11 passed, 0 failed.
+- Server `npm.cmd test`: 32 passed, 0 failed.
+- Client `npm.cmd run build`: passed; 84 modules transformed.
+
+Manual/live verification still required
+---------------------------------------
+1. Stop duplicate/stale processes and start the intended frontend/backend instances.
+2. Select one or more questions, click Create session ID, and inspect the browser Network
+   response for POST `/api/interviews`; confirm questionIds and questionCount.
+3. Inspect the follow-up GET `/api/interviews/code/:sessionCode`; confirm returned questions
+   match the selected IDs and order.
+4. Confirm the new green success message appears and explains why the selected count is zero.
+5. Query `session_questions` in the real MySQL database using the returned session ID if needed.

@@ -1,0 +1,56 @@
+InterviewShield Candidate Invitation Session Error Fix
+=======================================================
+
+Root cause
+----------
+The exact text “Session expired. Please sign in again.” is produced only by
+server/src/middleware/auth.js when a supplied Bearer JWT fails verification.
+Invitation validation uses different messages for invalid, expired, revoked,
+or candidate-mismatched invitation tokens. The frontend previously displayed
+all API errors unchanged, so authentication failures were not distinguished
+from invitation failures, server failures, or network failures.
+
+Files changed
+-------------
+
+client/src/api/http.js
+  API errors now retain the HTTP status and response data on the thrown Error.
+  Bearer-token behavior and credentials were not changed.
+
+client/src/utils/invitationErrors.js
+  Added status-aware invitation error mapping:
+  - 401: signed-in session is no longer valid.
+  - 404: invitation is invalid, expired, or revoked.
+  - 409: invitation/session assignment conflict.
+  - 5xx: interview server validation failure.
+  - no status: server/network could not be reached.
+
+client/src/pages/CandidateJoin.jsx
+  Uses the new mapping while preserving authenticated invitation validation and
+  candidate/session authorization.
+
+client/test/invitationErrors.test.js
+  Added regression coverage for authentication, invitation, assignment,
+  server, and network errors.
+
+server/test/authMiddleware.test.js
+  Added coverage proving missing, invalid, and valid Bearer JWT handling.
+
+Security preserved
+------------------
+No authentication bypass, token hardcoding, cookie/CORS weakening, invitation
+validation bypass, database schema change, identity-review change, WebRTC
+change, or session authorization change was made.
+
+Verification
+------------
+- Client tests: 14 passed, 0 failed.
+- Server tests: 39 passed, 0 failed.
+- Frontend build: passed; Vite transformed 85 modules.
+
+Manual confirmation
+-------------------
+If the browser still receives HTTP 401, sign in again using the invitation URL.
+If it receives 404, the invitation itself is invalid, expired, or revoked. If
+it receives a network message, verify the configured HTTPS API hostname,
+backend availability, CORS origin, and certificate trust.

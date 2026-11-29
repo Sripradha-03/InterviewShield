@@ -1,0 +1,239 @@
+InterviewShield genuine local identity verification investigation
+
+Date: 2026-10-25
+
+Conclusion
+----------
+Genuine face identity comparison was not enabled in this pass because the repository
+does not contain a verified face-embedding model, a configured model runtime, or a
+validated threshold. The existing MediaPipe Face Landmarker is a landmark/detection
+model and must not be treated as an identity-verification model. The application
+continues to report Verification unavailable after a reference photo is registered;
+this is intentional and avoids fabricated identity results.
+
+Inspected
+---------
+- server/src/routes/interviews.js
+- server/src/services/referencePhoto.js
+- client/src/pages/RecruiterDashboard.jsx
+- client/src/pages/InterviewRoom.jsx
+- client/src/hooks/useHeadPoseGaze.js
+- database/003_identity_reference_photos.sql
+- client/package.json and server/package.json
+- existing identity/reference-photo tests and documentation
+
+What exists
+-----------
+- Recruiter-owned, session-scoped reference-photo upload.
+- JPEG, PNG, and WebP content validation and 600 KB default size limit.
+- Private storage under server/private/reference-photos.
+- Database metadata in identity_reference_photos.
+- Recruiter ownership checks for registration and identity-status retrieval.
+- Candidate invitation/session authorization remains separate.
+- MediaPipe Face Landmarker for approximate head-pose and gaze indicators.
+
+What is missing
+--------------
+- A genuine face-recognition embedding model.
+- Verified face crop/alignment and embedding preprocessing.
+- A local inference runtime wired to the application.
+- A documented, validated comparison threshold.
+- Real matching and non-matching sample-image smoke tests.
+- Browser/WebRTC verification integration and retry state.
+
+Model investigation
+-------------------
+The installed @huggingface/transformers package is version 3.8.1 and includes
+ONNX Runtime packages transitively, but no identity model is present in the project.
+The investigated ONNX Community ArcFace model documents 512-dimensional embeddings
+and cosine comparison, but its model card does not establish a redistribution license
+appropriate for this application. The Luxonis ArcFace listing states MIT/commercial
+use, but it is a separate model distribution that still requires a verified local
+asset, preprocessing validation, and licensing review before use here.
+
+No model was downloaded, no new dependency was installed, and no model file or
+placeholder was added. No identity result was fabricated.
+
+Files changed
+-------------
+- This report only: IDENTITY_VERIFICATION_IMPLEMENTATION_REPORT.txt
+- No production source, schema, environment, risk-scoring, monitoring, invitation,
+  WebRTC, answer, or head-pose/gaze files were changed.
+
+Verification actually run
+--------------------------
+- Client npm.cmd test: 12 passed, 0 failed.
+- Server npm.cmd test: 35 passed, 0 failed.
+- Client npm.cmd run build: passed; 84 modules transformed.
+- No real model was loaded.
+- No real matching or non-matching inference was executed.
+- No browser/WebRTC identity-comparison test was executed.
+
+Required next step before implementation
+----------------------------------------
+Choose and approve a face-embedding model with explicit redistribution terms,
+obtain the exact local model asset, validate its input/output contract on permitted
+sample images, and then add the smallest isolated local verification service. Until
+that occurs, keep the status Verification unavailable and require manual review.
+
+Risk isolation
+--------------
+Identity verification remains separate from risk scoring, monitoring history,
+answer-assistance review, head-pose/gaze indicators, and session event persistence.
+shared/riskScoring.js was not changed.
+
+AuraFace Phase 2 validation update
+----------------------------------
+The official Hugging Face API was reachable through an approved network path.
+Repository: fal/AuraFace-v1
+Revision: af6d057c9b0ec4071d4c49c80e3539258798b609
+Model-card version: 1.0
+Declared license: Apache-2.0
+
+Downloaded exact repository artifacts into the git-ignored directory
+local-models/auraface-v1/:
+
+- glintr100.onnx — 260,694,151 bytes
+  SHA-256 A7933EA5330113B01C9B60351D8F4C33003F145D8470AC5F0E52EE2EFFE25C60
+- scrfd_10g_bnkps.onnx — 16,923,827 bytes
+  SHA-256 5838F7FE053675B1C7A08B633DF49E7AF5495CEE0493C7DCF6697200B85B5B91
+- LICENSE.md — 12,624 bytes
+  SHA-256 609E2CB599F84AAA41D8EF29D8FDB04D164FAB22E8D9292CA34A599D0F56A338
+
+The API provided repository revision and filenames but no per-file checksum in
+the returned metadata. The hashes above are local integrity metadata only; they
+are not an independent provenance proof. The downloaded license is the repository
+Apache-2.0 text. The model card describes a commercial training dataset but does
+not name the dataset or independently document InterviewShield threshold validity.
+
+ONNX Runtime CPU inspection
+---------------------------
+Using the existing client installation's onnxruntime-node package, both models
+loaded and executed once with zero-filled tensors. This validates graph loading
+and runtime compatibility only, not face recognition.
+
+Recognition model:
+- Input name data, float32, shape [1, 3, 112, 112]
+- Output name 1333, float32, shape [1, 512]
+
+SCRFD detector:
+- Input name input.1, float32, shape [1, 3, 640, 640]
+- Outputs: 448 [12800,1], 451 [12800,4], 454 [12800,10],
+  471 [3200,1], 474 [3200,4], 477 [3200,10],
+  494 [800,1], 497 [800,4], 500 [800,10], all float32.
+
+The AuraFace model card's official example delegates face detection, alignment,
+channel conversion, normalization, and embedding extraction to InsightFace
+FaceAnalysis. The raw model files do not by themselves establish those exact
+preprocessing constants or an InterviewShield-specific threshold. No application
+integration was made on that assumption.
+
+Initial inference smoke-test status
+-----------------------------------
+The initial validation run only loaded the models and executed zero-filled
+tensors because no fixtures were then available in the repository. It did not
+prove recognition accuracy or production suitability.
+
+Phase 3 real-image validation update
+------------------------------------
+The previously reported low gap was traced to a validator bug, not accepted as a
+model result. The SCRFD graph has two anchors per spatial location. The validator
+was mapping each output row directly to a grid cell, shifting decoded boxes and
+five-point landmarks into the lower image/background. The official SCRFD decoder
+repeats anchor centers for the two anchors; the validator now uses
+`floor(rowIndex / 2)` for the grid index while retaining the row index for box and
+keypoint data.
+
+Two additional fidelity fixes were made:
+- detector resize now uses linear interpolation, matching OpenCV INTER_LINEAR;
+- alignment samples outside the source image use zero border behavior, matching
+  OpenCV warpAffine borderValue=0 instead of clamping to edge pixels.
+
+The opt-in `--diagnostic-dir` mode saved aligned crops outside the repository.
+Visual inspection confirmed that the corrected crops contain the intended faces;
+the prior crops contained clothing/background.
+
+Actual local results using the existing consented fixture paths
+`C:\InterviewShield-Test-Images\same1.jpeg`, `same2.jpeg`, and
+`different.jpeg`:
+
+- Same image against itself: cosine `0.9999999990202124`.
+- Same-person pair same1/same2: cosine `0.6963912954357241`.
+- Different-person pair same1/different: cosine `-0.006487670301080028`.
+- Detection scores: same1 `0.7604168653488159`, same2 `0.8392752408981323`,
+  different `0.886277437210083`.
+- Normalized embedding self-cosines were approximately 1.0 for all three
+  embeddings, confirming finite nonzero output and L2 normalization.
+
+These are smoke-test observations only. They do not establish a production
+threshold, general accuracy, false-acceptance rate, or false-rejection rate.
+The threshold remains unresolved. The images were read locally only and were not
+copied into the repository or uploaded.
+
+Phase 3 regression verification
+--------------------------------
+- `node --check tools/validate-auraface.mjs`: passed.
+- Client `npm.cmd test`: 12 passed, 0 failed.
+- Server `npm.cmd test`: 35 passed, 0 failed.
+- Client `npm.cmd run build`: passed; 84 modules transformed.
+- No test images were found in the repository. Diagnostic aligned crops were
+  written only to `C:\Users\India\AppData\Local\Temp\InterviewShield-Test-Diagnostics-Pair`.
+
+Standalone validator
+---------------------
+Added `tools/validate-auraface.mjs`. Its exported validated pipeline is now reused
+by the server identity-review service; it is never bundled into the client. It
+uses the already installed client copies of onnxruntime-node and sharp through a
+package-relative require path. It implements:
+
+- SCRFD 640x640 aspect-preserving resize and zero padding.
+- RGB preprocessing equivalent to the official OpenCV blob path:
+  `(RGB - 127.5) / 128`, NCHW float32.
+- Official SCRFD stride 8/16/32 anchor-center, box-distance, five-keypoint
+  decoding, score filtering, and NMS behavior.
+- InsightFace ArcFace five-point similarity alignment to the official 112x112
+  template.
+- AuraFace recognition preprocessing `(RGB - 127.5) / 127.5`, NCHW float32.
+- L2 embedding normalization and raw cosine similarity.
+- Exactly-one-face rejection, invalid-image errors, and model/runtime errors.
+
+The script was run with `--help` successfully. It was not run on real images
+because no permitted same-person/different-person image pair is available
+locally. The threshold remains unresolved and the script deliberately prints raw
+similarities only.
+
+Files changed in this validation phase
+---------------------------------------
+- .gitignore: added local-models/.
+- local-models/auraface-v1/: downloaded ignored model/license artifacts.
+- tools/validate-auraface.mjs: standalone local validation pipeline; corrected
+  SCRFD two-anchor decoding, OpenCV-compatible resize/border behavior, and added
+  optional outside-repository aligned-crop diagnostics.
+- This report: recorded revision, sizes, hashes, runtime metadata, and limitations.
+- At that standalone validation stage, no React, server route, database, risk,
+  monitoring, WebRTC, invitation, answer, reference-photo, or head-pose/gaze
+  production files were changed. The later Phase 4 integration is documented
+  below.
+
+Phase 4 local identity-review integration
+-----------------------------------------
+The validated standalone pipeline is reused by `server/src/services/identityVerification.js`; the application does not duplicate SCRFD decoding, alignment, preprocessing, embedding normalization, or cosine calculation. The service runs on the local application host using the existing CPU ONNX Runtime and the ignored model files under `local-models/auraface-v1/`.
+
+The candidate-only `POST /api/interviews/:id/identity-verify` route verifies the authenticated candidate is assigned to the exact session, reads the recruiter-owned private reference photo, validates one JPEG/PNG/WebP candidate frame with a 600 KB default decoded-byte limit, and performs one local comparison. Candidate responses omit raw similarity and threshold values. Recruiters use the existing ownership-protected `GET /api/interviews/:id/identity-status` route; after a review it may show raw cosine similarity explicitly labeled as not a probability. Socket.IO adds only authenticated, session-scoped `identity:request` and `identity:updated` notifications; the existing WebRTC stream is reused and no second camera is opened.
+
+Status policy: without both `IDENTITY_VERIFICATION_THRESHOLD_APPROVED=true` and a bounded `IDENTITY_VERIFICATION_THRESHOLD`, the service returns `Review required` after a completed comparison because the production threshold is unresolved. It never claims identity proof. Model absence, missing reference photo, camera-not-ready, invalid image, no face, multiple faces, and inference failures remain distinct user-facing conditions. No candidate frame, embedding, or image is persisted by the comparison feature, and identity review is not part of risk scoring.
+
+Phase 4 files changed
+---------------------
+- `server/src/services/identityVerification.js`: local model availability, cached CPU sessions, exact-one-face comparison, threshold policy, and recruiter-only in-memory latest result.
+- `server/src/services/referencePhoto.js`: shared candidate-frame image validation with a strict default size limit.
+- `server/src/routes/interviews.js`: candidate-authorized comparison endpoint and recruiter-owned status response.
+- `server/src/sockets/index.js`: session-scoped recruiter request/candidate result notifications.
+- `client/src/pages/InterviewRoom.jsx`: one-shot frame capture from the existing camera preview, candidate-safe status/error/privacy messaging.
+- `client/src/pages/RecruiterDashboard.jsx`: recruiter request action and status refresh including raw similarity labeling.
+- `server/test/referencePhotoRoutes.test.js`: persisted-photo status now expects the model-backed `Pending` state.
+- `IDENTITY_AND_GAZE_FEATURES.md`: integration, threshold, privacy, and manual-verification documentation.
+
+Phase 4 verification limitations
+---------------------------------
+The automated suite verifies existing server behavior and reference-photo status; it does not replace a real browser/phone run, a real candidate assignment, a live MySQL photo lookup, or a representative identity-validation study. The smoke-test similarities above remain the only real-image observations and do not validate a production threshold or accuracy. Manual verification is still required for the request button, camera frame capture, no-face/multiple-face handling, recruiter-only similarity display, and WebRTC regression.

@@ -1,0 +1,13 @@
+node_modules/
+.env
+client/dist/
+server/uploads/
+server/private/reference-photos/
+client/public/models/*.task
+local-models/
+certs/
+*.pem
+*.key
+.DS_Store
+
+

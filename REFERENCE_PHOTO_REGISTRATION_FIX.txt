@@ -1,0 +1,84 @@
+InterviewShield reference-photo registration bug fix
+
+Root cause
+----------
+The upload handler used one state pair, `identityStatus` and `identityReason`, for two different
+concepts. After a successful POST `/api/interviews/:id/reference-photo`, it set that shared state
+to `Verification unavailable`. That status describes the missing face-comparison model, not an
+upload failure, but the UI displayed it as the reference-photo status. The backend did not return
+an explicit `referencePhotoRegistered` success field, so the frontend could not visibly confirm
+the registration separately.
+
+Actual flow traced
+------------------
+- The selected browser File is converted with FileReader to a base64 data URL.
+- The client sends POST `/api/interviews/{active.id}/reference-photo` as JSON with `imageData`
+  and `mimeType` using the existing authenticated `api()` helper.
+- `authRequired` validates the Bearer JWT and `requireRole('recruiter')` enforces role.
+- The route verifies `interview_sessions.id` plus `recruiter_id` ownership.
+- `decodeReferencePhoto()` validates the data URL, content signature, MIME type, and size.
+- The server writes a random filename under private `server/private/reference-photos` and stores
+  only its internal reference plus metadata in `identity_reference_photos`.
+- GET `/api/interviews/{id}/identity-status` reads the persisted row and returns both the photo
+  registration flag and the separate verification availability state.
+
+Files changed
+-------------
+1. client/src/pages/RecruiterDashboard.jsx
+   - Added separate `referencePhotoRegistrationStatus` and `referencePhotoRegistrationMessage`
+     state.
+   - Added separate `identityVerificationStatus` and `identityVerificationReason` state.
+   - Shows Photo not registered, Photo selected, Registering reference photo…, or Reference photo
+     registered for upload state.
+   - Keeps Verification unavailable only in the identity-verification section.
+   - Disables duplicate upload submissions and file selection while registering.
+   - Requires the backend success field and reloads persisted identity status after upload.
+   - Reopening a session loads registration state from the backend.
+   - Invitation generation now checks registration status, not model availability.
+
+2. server/src/routes/interviews.js
+   - Reference-photo POST response now returns `referencePhotoRegistered: true` and
+     `registrationStatus: "Reference photo registered"` after the file and metadata write.
+   - Existing authorization, private storage, SQL columns, and error behavior are preserved.
+
+3. server/test/referencePhotoRoutes.test.js (new)
+   - Tests authorized upload success, private file creation, metadata insert invocation,
+     persisted registration reload, missing photo, invalid upload, and unauthorized session.
+
+4. client/src/identityGaze.css
+   - Added styling for the separate identity-verification summary.
+
+5. Existing focused test files
+   - The existing image-validation and identity/risk-isolation tests remain active.
+
+Schema and privacy
+------------------
+The existing additive migration `database/003_identity_reference_photos.sql` was not changed.
+It uses the existing `interview_sessions.id`, `created_by`, `storage_ref`, `mime_type`, and
+`byte_size` columns. No public image URL, raw image data, token, credential, or filesystem path
+is returned to the client.
+
+Verification actually run
+--------------------------
+- Server `npm.cmd test`: 35 passed, 0 failed.
+- Client `npm.cmd test`: 11 passed, 0 failed.
+- Client `npm.cmd run build`: passed; 84 modules transformed.
+- Server syntax checks for interviews.js and referencePhoto.js: passed.
+- Test-created private files were cleaned up; no reference-photo test files remain.
+
+Live verification limitation
+----------------------------
+The actual running application and real MySQL database were not successfully reachable in this
+environment. A direct database probe returned EACCES, and the local runtime/port state could not
+be safely identified for browser request capture. Therefore I do not claim that a real image was
+verified in the user’s live private storage directory or real database.
+
+Manual live check
+-----------------
+1. Apply migration 003 if it has not been applied.
+2. Restart the intended backend and frontend instances so the updated route and bundle are used.
+3. Open a recruiter-owned session, choose a valid image, and click Register reference photo.
+4. Confirm the UI says `Reference photo registered` and separately says
+   `Verification unavailable` because the comparison model is absent.
+5. Reopen or refresh the session and confirm the registered state remains.
+6. Confirm invitation generation remains enabled after registration.

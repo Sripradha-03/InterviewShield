@@ -1,0 +1,188 @@
+InterviewShield HTTPS and LAN Setup Changes
+============================================
+
+Project:
+C:\Users\India\Desktop\interviewshield-local-mvp\interviewshield
+
+Network settings:
+- Laptop LAN IP: 192.168.0.200
+- Frontend port: 5173
+- Backend port: 4000
+- Development hostname: interviewshield.192.168.0.200.nip.io
+
+
+MODIFIED FILES
+==============
+
+client/vite.config.js
+---------------------
+- Added optional local HTTPS support for the Vite development server.
+- Reads HTTPS_CERT_FILE and HTTPS_KEY_FILE from environment variables.
+- Requires both certificate variables when HTTPS is enabled.
+- Fails clearly if certificate files are missing.
+- Uses VITE_DEV_HOST for LAN binding.
+- Defaults to host localhost when VITE_DEV_HOST is not set.
+- Preserves the existing HTTP localhost development setup when HTTPS
+  certificate variables are absent.
+- Production builds do not require development certificate files.
+
+server/src/server.js
+--------------------
+- Added optional HTTPS support using Node's https.createServer.
+- Reads HTTPS_CERT_FILE and HTTPS_KEY_FILE from the backend environment.
+- Requires both certificate variables together.
+- Uses the existing HTTP server when HTTPS variables are absent.
+- Socket.IO runs on the same HTTP or HTTPS server, so HTTPS mode provides
+  WSS-compatible Socket.IO connections.
+- Keeps explicit CORS origin restrictions.
+- Startup logging now reports HTTP/HTTPS mode and allowed origins.
+
+client/.env.example
+-------------------
+- Added HTTPS API URL:
+  VITE_API_URL=https://interviewshield.192.168.0.200.nip.io:4000/api
+- Added HTTPS Socket.IO URL:
+  VITE_SOCKET_URL=https://interviewshield.192.168.0.200.nip.io:4000
+- Added HTTPS invitation-link origin:
+  VITE_FRONTEND_ORIGIN=https://interviewshield.192.168.0.200.nip.io:5173
+- Added LAN binding:
+  VITE_DEV_HOST=0.0.0.0
+- Added certificate and private-key paths:
+  HTTPS_CERT_FILE=...\certs\interviewshield.pem
+  HTTPS_KEY_FILE=...\certs\interviewshield-key.pem
+- Documents that certificate variables can be removed for HTTP localhost mode.
+
+server/.env.example
+--------------------
+- Added HTTPS and WSS frontend origin:
+  https://interviewshield.192.168.0.200.nip.io:5173
+- Preserved localhost HTTP and HTTPS origins for local development.
+- Added HTTPS_CERT_FILE.
+- Added HTTPS_KEY_FILE.
+
+client/.env
+-----------
+- Updated the local client environment to use HTTPS API and Socket.IO URLs.
+- Updated generated invitation links to use the HTTPS hostname.
+- Added VITE_DEV_HOST=0.0.0.0.
+- Added local certificate paths.
+
+server/.env
+-----------
+- Updated CLIENT_ORIGINS to include:
+  http://localhost:5173
+  https://localhost:5173
+  https://interviewshield.192.168.0.200.nip.io:5173
+- Added local certificate and private-key paths.
+- Existing database and secret values were not changed.
+
+.gitignore
+----------
+- Added certs/ so generated certificates are ignored.
+- Added *.pem so certificate and private-key files are ignored.
+- Added *.key so private-key files are ignored.
+
+README.md
+---------
+- Added mkcert installation and certificate-generation commands.
+- Added the exact development hostname and HTTPS URLs.
+- Added Android CA trust instructions.
+- Added optional adb certificate transfer instructions.
+- Added Windows Firewall commands for ports 5173 and 4000.
+- Added same-Wi-Fi and Private-network requirements.
+- Documented mixed-content prevention.
+- Documented that Socket.IO certificate verification is not disabled.
+- Documented how to restore HTTP localhost development.
+- Documented that real phone/WebRTC testing is still required.
+
+
+CERTIFICATE SETUP COMMANDS
+==========================
+
+Install mkcert on Windows:
+
+winget install --id FiloSottile.mkcert -e
+
+Create the local development CA and certificate:
+
+mkcert -install
+cd C:\Users\India\Desktop\interviewshield-local-mvp\interviewshield
+New-Item -ItemType Directory -Force certs | Out-Null
+mkcert -cert-file certs\interviewshield.pem -key-file certs\interviewshield-key.pem interviewshield.192.168.0.200.nip.io 192.168.0.200 localhost 127.0.0.1 ::1
+
+
+ANDROID TRUST SETUP
+===================
+
+Find the mkcert root CA:
+
+$caRoot = (mkcert -CAROOT).Trim()
+Get-Item (Join-Path $caRoot 'rootCA.pem')
+
+Optional USB transfer with Android platform-tools:
+
+adb push (Join-Path $caRoot 'rootCA.pem') /sdcard/Download/InterviewShield-rootCA.crt
+
+On Android, install the CA from the device storage/security settings. Menu
+names vary by Android version, but the path is generally:
+
+Settings -> Security and privacy -> More security settings ->
+Install from device storage -> CA certificate
+
+The user must verify that the InterviewShield development CA is installed.
+Certificate warnings must not be ignored.
+
+
+EXPECTED HTTPS URLS
+===================
+
+Frontend:
+https://interviewshield.192.168.0.200.nip.io:5173
+
+Backend health check:
+https://interviewshield.192.168.0.200.nip.io:4000/api/health
+
+API base:
+https://interviewshield.192.168.0.200.nip.io:4000/api
+
+Socket.IO transport endpoint:
+wss://interviewshield.192.168.0.200.nip.io:4000
+
+
+FIREWALL COMMANDS
+=================
+
+Run PowerShell as Administrator on the Private network profile:
+
+New-NetFirewallRule -DisplayName "InterviewShield Vite HTTPS LAN" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 5173 -Profile Private
+New-NetFirewallRule -DisplayName "InterviewShield API HTTPS LAN" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 4000 -Profile Private
+
+
+VERIFICATION PERFORMED
+======================
+
+- npm.cmd run build passed successfully.
+- Node syntax checks passed for:
+  - server/src/server.js
+  - server/src/sockets/index.js
+  - server/src/routes/auth.js
+  - server/src/routes/interviews.js
+- Confirmed HTTPS API, Socket.IO, and invitation-link environment references.
+- Confirmed certificate/private-key files are ignored by Git.
+- Confirmed mkcert is not currently installed on this machine.
+- Confirmed certificate files have not yet been generated.
+
+
+NOT YET VERIFIED
+================
+
+- mkcert installation.
+- Android CA installation.
+- Windows Firewall changes.
+- Phone access to the HTTPS hostname.
+- Phone camera/microphone permission.
+- Candidate-to-recruiter WebRTC webcam preview.
+- Real-device Socket.IO connection.
+
+No claim is made that phone camera access or cross-device WebRTC works until
+those manual tests are completed on the actual Android phone and laptop.
